@@ -48,7 +48,7 @@ export function TopNav() {
             href="/chat"
             className="hidden sm:inline-flex items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-sm font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
           >
-            Open Chat Shell
+            Start Investigation
           </Link>
 
           <button
@@ -110,7 +110,7 @@ export function TopNav() {
                 onClick={() => setMobileOpen(false)}
                 className="inline-flex w-full items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2.5 text-sm font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
               >
-                Open Chat Shell
+                Start Investigation
               </Link>
             </li>
           </ul>

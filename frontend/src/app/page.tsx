@@ -106,7 +106,7 @@ export default function HomePage() {
                   href="/chat"
                   className="inline-flex items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-6 py-3.5 text-sm font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
                 >
-                  Open Chat Shell
+                  Start Investigation
                 </Link>
                 <a
                   href="#how-it-works"
@@ -250,7 +250,7 @@ export default function HomePage() {
                 href="/chat"
                 className="inline-flex items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-5 py-3 text-sm font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
               >
-                Open Chat Shell
+                Start Investigation
               </Link>
             </div>
 
