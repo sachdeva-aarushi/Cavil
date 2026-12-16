@@ -1,0 +1,13 @@
+request_id,created_at,request_text,customer_id,segment,account_size,status,source_channel
+SYNTH-REQ-001,2026-10-03T10:15:00Z,"[SYNTHETIC] Need one-click Kubernetes pod rollback suggested directly inside incident timeline",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,slack_connect
+SYNTH-REQ-002,2026-10-08T14:22:00Z,"[SYNTHETIC] AI-suggested remediation playbooks with mandatory human approval before execution",SYNTH-ACCT-01,enterprise_sre,1200_seats,planned,qbr_call
+SYNTH-REQ-003,2026-10-14T09:05:00Z,"[SYNTHETIC] Auto-correlate recent deploy SHA with spike in 5xx alerts to speed triage",SYNTH-ACCT-02,mid_market_devops,180_seats,open,in_app_feedback
+SYNTH-REQ-004,2026-10-19T16:40:00Z,"[SYNTHETIC] Draft post-incident remediation PRs for Terraform drift alerts",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,slack_connect
+SYNTH-REQ-005,2026-10-25T11:30:00Z,"[SYNTHETIC] Group duplicate PagerDuty alerts and surface top candidate root cause",SYNTH-ACCT-03,mid_market_devops,140_seats,open,support_escalation
+SYNTH-REQ-006,2026-11-02T08:50:00Z,"[SYNTHETIC] Require dry-run diff preview before any AI remediation command runs",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,qbr_call
+SYNTH-REQ-007,2026-11-06T13:12:00Z,"[SYNTHETIC] Suggest safe traffic-shift rollback when canary latency breaches p99 SLO",SYNTH-ACCT-04,mid_market_devops,220_seats,open,in_app_feedback
+SYNTH-REQ-008,2026-11-11T17:05:00Z,"[SYNTHETIC] Audit log of every AI remediation recommendation and who approved it",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,security_review
+SYNTH-REQ-009,2026-11-18T10:45:00Z,"[SYNTHETIC] Inline runbook suggestions for Redis connection pool exhaustion alerts",SYNTH-ACCT-05,mid_market_devops,95_seats,open,csm_note
+SYNTH-REQ-010,2026-11-24T15:18:00Z,"[SYNTHETIC] Auto-generate Slack war-room summary plus reversible remediation checklist",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,slack_connect
+SYNTH-REQ-011,2026-12-01T12:00:00Z,"[SYNTHETIC] Allow disabling auto-remediation per production namespace via RBAC policy",SYNTH-ACCT-01,enterprise_sre,1200_seats,open,qbr_call
+SYNTH-REQ-012,2026-12-07T09:35:00Z,"[SYNTHETIC] Highlight previous similar incidents and which rollback command resolved them",SYNTH-ACCT-06,mid_market_devops,160_seats,open,in_app_feedback

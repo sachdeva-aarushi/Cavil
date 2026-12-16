@@ -1,0 +1,9 @@
+period_start,period_end,segment,metric_name,metric_value,cohort,denominator,sample_size,metric_definition
+2026-10-01,2026-10-31,mid_market_devops,median_mttr_minutes,42.5,synthetic_northstar_q4,active_sev1_sev2_incidents,118,Median minutes from alert trigger to incident resolution
+2026-11-01,2026-11-30,mid_market_devops,median_mttr_minutes,44.0,synthetic_northstar_q4,active_sev1_sev2_incidents,126,Median minutes from alert trigger to incident resolution
+2026-10-01,2026-10-31,mid_market_devops,weekly_incidents_per_account,3.4,synthetic_northstar_q4,active_mid_market_accounts,64,Mean sev1-sev3 incidents per active account per week
+2026-11-01,2026-11-30,mid_market_devops,weekly_incidents_per_account,3.6,synthetic_northstar_q4,active_mid_market_accounts,67,Mean sev1-sev3 incidents per active account per week
+2026-10-01,2026-10-31,enterprise_sre,median_mttr_minutes,31.0,synthetic_northstar_q4,active_sev1_sev2_incidents,49,Median minutes from alert trigger to incident resolution
+2026-11-01,2026-11-30,enterprise_sre,rollback_triggered_pct,28.5,synthetic_northstar_q4,total_remediation_incidents,52,Percentage of sev1-sev2 incidents resolved via deployment rollback
+2026-11-01,2026-11-30,mid_market_devops,manual_runbook_lookup_rate,61.2,synthetic_northstar_q4,,,Percentage of incidents where responders opened runbook docs during triage
+2026-12-01,2026-12-07,mid_market_devops,ai_triage_pilot_interest_pct,47.0,synthetic_northstar_q4,,,

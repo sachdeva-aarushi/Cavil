@@ -22,8 +22,16 @@ export interface WorkspaceStatusPill {
   tone: WorkspaceStatusTone;
 }
 
+export type WorkspaceStageKey =
+  | "decision_brief"
+  | "evidence_intake"
+  | "hypotheses"
+  | "evidence_matrix"
+  | "experiment";
+
 interface WorkspaceShellProps {
   activeDecisionId?: string | null;
+  activeStage?: WorkspaceStageKey;
   statusPill: WorkspaceStatusPill;
   researchGate?: WorkflowStageGate | null;
   decisions: DecisionSummaryItem[];
@@ -38,18 +46,23 @@ interface WorkspaceShellProps {
 }
 
 interface StageDisplayItem {
-  stage_key: string;
+  stage_key: WorkspaceStageKey;
   step: string;
   label: string;
   unlocked: boolean;
-  status: "active" | "unlocked" | "locked";
+  isActive: boolean;
+  href: string | null;
+  statusLabel: string;
   blocked_reason: string | null;
 }
 
 function buildWorkflowStages(
+  activeDecisionId: string | null | undefined,
+  activeStage: WorkspaceStageKey,
   researchGate?: WorkflowStageGate | null,
 ): StageDisplayItem[] {
   const unlocked = Boolean(researchGate?.research_unlocked);
+  const canLinkUnlocked = Boolean(activeDecisionId && unlocked);
   const lockReason = "Confirm brief to unlock";
 
   return [
@@ -58,7 +71,9 @@ function buildWorkflowStages(
       step: "01",
       label: "Decision Brief",
       unlocked: true,
-      status: "active",
+      isActive: activeStage === "decision_brief",
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}` : null,
+      statusLabel: activeStage === "decision_brief" ? "Active" : "Unlocked",
       blocked_reason: null,
     },
     {
@@ -66,7 +81,14 @@ function buildWorkflowStages(
       step: "02",
       label: "Evidence Intake",
       unlocked,
-      status: unlocked ? "unlocked" : "locked",
+      isActive: activeStage === "evidence_intake",
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}/sources` : null,
+      statusLabel:
+        activeStage === "evidence_intake"
+          ? "Active"
+          : unlocked
+            ? "Unlocked"
+            : "Locked",
       blocked_reason: unlocked ? null : lockReason,
     },
     {
@@ -74,24 +96,35 @@ function buildWorkflowStages(
       step: "03",
       label: "Hypotheses",
       unlocked,
-      status: unlocked ? "unlocked" : "locked",
+      isActive: activeStage === "hypotheses",
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}#hypotheses` : null,
+      statusLabel:
+        activeStage === "hypotheses"
+          ? "Active"
+          : unlocked
+            ? "Unlocked"
+            : "Locked",
       blocked_reason: unlocked ? null : lockReason,
     },
     {
       stage_key: "evidence_matrix",
       step: "04",
       label: "Evidence Matrix",
-      unlocked,
-      status: unlocked ? "unlocked" : "locked",
-      blocked_reason: unlocked ? null : lockReason,
+      unlocked: false,
+      isActive: activeStage === "evidence_matrix",
+      href: null,
+      statusLabel: "Upcoming",
+      blocked_reason: unlocked ? "Upcoming stage" : lockReason,
     },
     {
       stage_key: "experiment",
       step: "05",
       label: "Experiment",
-      unlocked,
-      status: unlocked ? "unlocked" : "locked",
-      blocked_reason: unlocked ? null : lockReason,
+      unlocked: false,
+      isActive: activeStage === "experiment",
+      href: null,
+      statusLabel: "Upcoming",
+      blocked_reason: unlocked ? "Upcoming stage" : lockReason,
     },
   ];
 }
@@ -127,6 +160,7 @@ function getStatusDotClass(tone: WorkspaceStatusTone): string {
 
 export function WorkspaceShell({
   activeDecisionId = null,
+  activeStage = "decision_brief",
   statusPill,
   researchGate = null,
   decisions,
@@ -142,7 +176,11 @@ export function WorkspaceShell({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const stages = buildWorkflowStages(researchGate);
+  const stages = buildWorkflowStages(
+    activeDecisionId,
+    activeStage,
+    researchGate,
+  );
 
   useEffect(() => {
     if (!sidebarOpen) return;
@@ -177,20 +215,19 @@ export function WorkspaceShell({
           </p>
           <ol className="mt-3 space-y-1.5">
             {stages.map((stage) => {
-              const isActive = stage.step === "01" || stage.status === "active";
+              const isActive = stage.isActive;
               const isLocked = !stage.unlocked;
 
-              return (
-                <li
-                  key={stage.stage_key || stage.step}
-                  className={`rounded-[var(--cavil-radius-sm)] border px-3 py-2.5 transition-colors ${
-                    isActive
-                      ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                      : isLocked
-                        ? "border-[var(--cavil-dark-line)]/70 bg-transparent text-[var(--cavil-dark-muted)]"
-                        : "border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                  }`}
-                >
+              const itemClass = `rounded-[var(--cavil-radius-sm)] border transition-colors ${
+                isActive
+                  ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
+                  : isLocked
+                    ? "border-[var(--cavil-dark-line)]/70 bg-transparent text-[var(--cavil-dark-muted)]"
+                    : "border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)] hover:border-[var(--cavil-white)]/45 hover:bg-[var(--cavil-dark-hover)]"
+              }`;
+
+              const innerContent = (
+                <>
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2 text-xs font-medium">
                       <span
@@ -230,8 +267,14 @@ export function WorkspaceShell({
                         />
                       </svg>
                     ) : (
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-dark-muted)]">
-                        {isActive ? "Active" : "Unlocked"}
+                      <span
+                        className={`font-mono text-[10px] uppercase tracking-wider ${
+                          isActive
+                            ? "text-[var(--cavil-accent)]"
+                            : "text-[var(--cavil-dark-muted)]"
+                        }`}
+                      >
+                        {stage.statusLabel}
                       </span>
                     )}
                   </div>
@@ -240,6 +283,28 @@ export function WorkspaceShell({
                     <p className="mt-1 pl-6 text-[11px] leading-snug text-[var(--cavil-dark-muted)]/85">
                       {stage.blocked_reason || "Confirm brief to unlock"}
                     </p>
+                  )}
+                </>
+              );
+
+              return (
+                <li key={stage.stage_key} className={itemClass}>
+                  {stage.href && !isLocked ? (
+                    <Link
+                      href={stage.href}
+                      onClick={() => setSidebarOpen(false)}
+                      aria-current={isActive ? "page" : undefined}
+                      className="block px-3 py-2.5"
+                    >
+                      {innerContent}
+                    </Link>
+                  ) : (
+                    <div
+                      aria-current={isActive ? "page" : undefined}
+                      className="px-3 py-2.5"
+                    >
+                      {innerContent}
+                    </div>
                   )}
                 </li>
               );

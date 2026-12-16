@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { WireframeWave } from "@/components/brand/WireframeWave";
 import {
@@ -578,6 +579,7 @@ export function DecisionChatWorkspace({
   return (
     <WorkspaceShell
       activeDecisionId={activeDecisionId}
+      activeStage="decision_brief"
       statusPill={statusPill}
       researchGate={detail?.research_gate ?? null}
       decisions={decisions}
@@ -796,6 +798,29 @@ export function DecisionChatWorkspace({
       {/* State 4: Active Decision Workspace (2-column desktop + mobile tabs) */}
       {detail && !detailLoading && (
         <div className="relative z-10 flex flex-1 flex-col">
+          {/* Stage 02 Evidence Intake Navigation Bar when Brief is Confirmed */}
+          {detail.status === "confirmed" && (
+            <div className="border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface-translucent)] px-4 py-3 lg:px-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-white)]">
+                    Stage 02 Unlocked · Evidence Intake
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--cavil-dark-muted)]">
+                    Upload internal CSV exports or fetch bounded public URLs
+                    for {detail.decision_id}.
+                  </p>
+                </div>
+                <Link
+                  href={`/decisions/${detail.decision_id}/sources`}
+                  className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
+                >
+                  Open Evidence Intake →
+                </Link>
+              </div>
+            </div>
+          )}
+
           {/* Mobile tab switcher */}
           <div className="border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]/90 px-4 py-2.5 lg:hidden">
             <div
@@ -1104,7 +1129,7 @@ export function DecisionChatWorkspace({
             isTestingGate ||
             investigationLoading ||
             investigationError !== null) && (
-            <div className="px-4 pb-6 lg:px-6">
+            <div id="hypotheses" className="px-4 pb-6 lg:px-6">
               <HypothesisBoard
                 investigation={investigation}
                 isLoading={isTestingGate || investigationLoading}

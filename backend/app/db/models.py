@@ -84,6 +84,11 @@ class DecisionRecord(Base):
         cascade="all, delete-orphan",
         order_by="HypothesisRecord.position",
     )
+    sources: Mapped[list[SourceRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="SourceRecord.created_at",
+    )
 
 
 class DecisionMessageRecord(Base):
@@ -259,3 +264,189 @@ class HypothesisRecord(Base):
 
     investigation: Mapped[InvestigationRecord] = relationship(back_populates="hypotheses")
     decision: Mapped[DecisionRecord] = relationship(back_populates="hypotheses")
+
+
+class SourceRecord(Base):
+    """Persisted internal CSV dataset or external public URL source."""
+
+    __tablename__ = "sources"
+
+    source_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("SRC", 6),
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    fetch_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="fetched",
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Internal CSV metadata
+    original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    file_size_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    column_mapping_json: Mapped[dict[str, str] | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    headers_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    valid_row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    warning_row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    invalid_row_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    date_range_start: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    date_range_end: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    segments_json: Mapped[dict[str, int]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+    warnings_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+
+    # Public URL metadata
+    submitted_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    canonical_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    captured_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+    decision: Mapped[DecisionRecord] = relationship(back_populates="sources")
+    rows: Mapped[list[SourceRowRecord]] = relationship(
+        back_populates="source",
+        cascade="all, delete-orphan",
+        order_by="SourceRowRecord.row_index",
+    )
+    passages: Mapped[list[SourcePassageRecord]] = relationship(
+        back_populates="source",
+        cascade="all, delete-orphan",
+        order_by="SourcePassageRecord.position",
+    )
+
+
+class SourceRowRecord(Base):
+    """Persisted CSV row preserving raw data, normalized fields, and validation issues."""
+
+    __tablename__ = "source_rows"
+
+    id: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+        default=lambda: generate_id("ROW", 10),
+    )
+    source_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("sources.source_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    external_row_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    raw_data_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    normalized_data_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    segment: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    occurred_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    validation_status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="valid",
+    )
+    validation_issues_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    source: Mapped[SourceRecord] = relationship(back_populates="rows")
+
+
+class SourcePassageRecord(Base):
+    """Extracted heading-anchored passage from a fetched public URL source."""
+
+    __tablename__ = "source_passages"
+
+    passage_id: Mapped[str] = mapped_column(
+        String(64),
+        primary_key=True,
+        default=lambda: generate_id("PSG", 8),
+    )
+    source_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("sources.source_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    locator: Mapped[str] = mapped_column(String(255), nullable=False)
+    heading: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    source: Mapped[SourceRecord] = relationship(back_populates="passages")
