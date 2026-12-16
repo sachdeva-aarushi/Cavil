@@ -875,12 +875,22 @@ export function DecisionChatWorkspace({
                     for {detail.decision_id}.
                   </p>
                 </div>
-                <Link
-                  href={`/decisions/${detail.decision_id}/sources`}
-                  className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
-                >
-                  Open Evidence Intake →
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/decisions/${detail.decision_id}/sources`}
+                    className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
+                  >
+                    Open Evidence Intake →
+                  </Link>
+                  <Link
+                    href={`/decisions/${detail.decision_id}/evidence`}
+                    className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:border-[var(--cavil-white)]/50 hover:bg-[var(--cavil-dark-hover)]"
+                  >
+                    {researchRun
+                      ? "Open Evidence Matrix →"
+                      : "Stage 04: Evidence Matrix →"}
+                  </Link>
+                </div>
               </div>
             </div>
           )}

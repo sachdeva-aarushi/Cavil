@@ -110,11 +110,16 @@ function buildWorkflowStages(
       stage_key: "evidence_matrix",
       step: "04",
       label: "Evidence Matrix",
-      unlocked: false,
+      unlocked,
       isActive: activeStage === "evidence_matrix",
-      href: null,
-      statusLabel: "Upcoming",
-      blocked_reason: unlocked ? "Upcoming stage" : lockReason,
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}/evidence` : null,
+      statusLabel:
+        activeStage === "evidence_matrix"
+          ? "Active"
+          : unlocked
+            ? "Unlocked"
+            : "Locked",
+      blocked_reason: unlocked ? null : lockReason,
     },
     {
       stage_key: "experiment",
@@ -123,7 +128,7 @@ function buildWorkflowStages(
       unlocked: false,
       isActive: activeStage === "experiment",
       href: null,
-      statusLabel: "Upcoming",
+      statusLabel: unlocked ? "Upcoming" : "Locked",
       blocked_reason: unlocked ? "Upcoming stage" : lockReason,
     },
   ];
