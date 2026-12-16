@@ -1,0 +1,3 @@
+# Install after the core API works. Ollama runs the LLM separately.
+sentence-transformers
+transformers
