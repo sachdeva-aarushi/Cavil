@@ -21,6 +21,7 @@ from app.services.evidence_workspace import (
     review_evidence_service,
     sync_evidence_from_run_service,
 )
+from app.services.evidence_verification import verify_evidence_from_run_service
 from app.services.research import ResearchRunNotFoundError
 
 router = APIRouter(tags=["evidence"])
@@ -92,6 +93,24 @@ async def sync_decision_evidence(
     """Idempotently materialize evidence candidates from a research run without overwriting reviews."""
     try:
         return await sync_evidence_from_run_service(db, decision_id, payload)
+    except DecisionNotFoundError as exc:
+        _raise_decision_not_found(exc)
+    except ResearchRunNotFoundError as exc:
+        _raise_run_not_found(exc)
+
+
+@router.post(
+    "/api/decisions/{decision_id}/evidence/verify",
+    response_model=EvidenceMatrixResponse,
+)
+async def verify_decision_evidence(
+    decision_id: str,
+    db: DbSession,
+    payload: Annotated[SyncEvidenceRequest | None, Body()] = None,
+) -> EvidenceMatrixResponse:
+    """Locally verify materialized evidence; never overwrites a human override."""
+    try:
+        return await verify_evidence_from_run_service(db, decision_id, payload)
     except DecisionNotFoundError as exc:
         _raise_decision_not_found(exc)
     except ResearchRunNotFoundError as exc:

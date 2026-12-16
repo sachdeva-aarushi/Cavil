@@ -739,6 +739,11 @@ class EvidenceRecord(Base):
         nullable=False,
         default=list,
     )
+    verification_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    dedup_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    segment_caveat_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    contradiction_group_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    priority_assessment_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     review_status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

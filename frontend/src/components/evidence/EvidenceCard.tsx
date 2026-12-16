@@ -162,6 +162,31 @@ export function EvidenceCard({
   const explanations = item.quality_explanations ?? {};
   const internalCsvDetails = getInternalCsvDetails(item.metadata);
   const columnMapping = getColumnMapping(item.metadata);
+  const effectiveRelation = item.effective_relation ?? item.human_relation ?? item.relation_suggestion;
+  const segmentCaveat = item.segment_caveat ?? null;
+  const verification = item.verification ?? null;
+  const verificationStatus = verification?.status ?? null;
+  const dedup = item.dedup ?? null;
+  const isSyndicatedDuplicate =
+    dedup?.syndicated ?? (item.duplicate_count > 1);
+  const occurrenceCount =
+    dedup?.occurrence_count ?? item.duplicate_count;
+  const genuineContradiction =
+    item.contradiction_group?.is_genuine === true &&
+    !isSyndicatedDuplicate;
+  const verificationStatusLabel =
+    verificationStatus === "ambiguous"
+      ? "Needs review · ambiguous"
+      : verificationStatus === "unavailable"
+        ? "Unavailable · model could not load"
+        : verificationStatus === "failed"
+          ? "Failed · inference or mapping error"
+          : verificationStatus;
+  const runtimeMapping = verification?.runtime_label_mapping ?? null;
+  const modelRelation =
+    verification?.suggested_relation ?? item.relation_suggestion;
+  const modelReason =
+    verification?.relation_reason ?? item.relation_reason;
 
   const handleQuickAction = async (action: "accept" | "reject") => {
     setLocalValidationError(null);
@@ -251,9 +276,19 @@ export function EvidenceCard({
               SYNTHETIC
             </span>
           )}
-          {item.duplicate_count > 1 && (
+          {occurrenceCount > 1 && (
             <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-              Collapsed x{item.duplicate_count}
+              Collapsed x{occurrenceCount}
+            </span>
+          )}
+          {isSyndicatedDuplicate && (
+            <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
+              Syndication — not independent
+            </span>
+          )}
+          {genuineContradiction && !isSyndicatedDuplicate && (
+            <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-white)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-accent)]">
+              Genuine contradiction
             </span>
           )}
         </div>
@@ -344,10 +379,21 @@ export function EvidenceCard({
               Independence Group
             </dt>
             <dd className="mt-0.5 break-all text-[var(--cavil-ink)]">
-              {item.independence_group}
+              {dedup?.independence_group ?? item.independence_group}
             </dd>
           </div>
         </dl>
+
+        {(dedup?.duplicate_of_id || dedup?.syndicated) && (
+          <p className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-2 text-[11px] text-[var(--cavil-muted)]">
+            {dedup.duplicate_of_id
+              ? `Canonical duplicate of ${dedup.duplicate_of_id}. `
+              : ""}
+            {dedup.syndicated
+              ? "Occurrences are syndicated/repeated material, not independent corroboration."
+              : "Occurrences are associated within the same independence group."}
+          </p>
+        )}
 
         {item.source_type === "internal_csv" && (
           <section
@@ -418,7 +464,73 @@ export function EvidenceCard({
         {item.excerpt}
       </blockquote>
 
+      {(segmentCaveat?.mismatched || item.contradiction_group) && (
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
+          {segmentCaveat?.mismatched && (
+            <section
+              aria-label="Segment caveat"
+              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-white)] px-3 py-2.5"
+            >
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-accent)]">
+                Segment Caveat
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--cavil-ink)]">
+                {segmentCaveat.explanation ||
+                  "Evidence is not clearly matched to the target segment."}
+              </p>
+            </section>
+          )}
+          {item.contradiction_group && (
+            <section
+              aria-label="Contradiction classification"
+              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-3 py-2.5"
+            >
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-muted)]">
+                Contradiction Group
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--cavil-ink)]">
+                {genuineContradiction
+                  ? "Genuine contradiction"
+                  : isSyndicatedDuplicate
+                    ? "Same-source syndication; not independent contradiction"
+                    : "Not classified as a genuine independent contradiction"}
+                : {item.contradiction_group.explanation}
+              </p>
+            </section>
+          )}
+        </div>
+      )}
+
       {/* Model Suggestion vs Founder Adjudication (Visibly Separate!) */}
+      {verificationStatus && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-3 py-2">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
+            Verification status
+          </span>
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-ink)]">
+            {verificationStatusLabel}
+          </span>
+          {runtimeMapping && Object.keys(runtimeMapping).length > 0 && (
+            <span className="text-[11px] text-[var(--cavil-muted)]">
+              Runtime label mapping:{" "}
+              {Object.entries(runtimeMapping)
+                .map(([runtimeLabel, meaning]) => `${runtimeLabel} → ${meaning}`)
+                .join("; ")}
+            </span>
+          )}
+          {verification?.model_id && (
+            <span className="font-mono text-[10px] text-[var(--cavil-muted)]">
+              Model: {verification.model_id}
+              {verification.revision ? ` @ ${verification.revision}` : ""}
+            </span>
+          )}
+          {verification?.raw_label && (
+            <span className="font-mono text-[10px] uppercase text-[var(--cavil-muted)]">
+              Raw label: {verification.raw_label}
+            </span>
+          )}
+        </div>
+      )}
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         {/* Model Suggestion */}
         <section
@@ -427,16 +539,16 @@ export function EvidenceCard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-muted)]">
-              Model Suggestion
+              {verification ? "NLI Suggestion · Not Fact" : "Model Suggestion"}
             </span>
             <span
               className={`rounded-[var(--cavil-radius-sm)] border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${getRelationBadgeClasses(item.relation_suggestion)}`}
             >
-              {formatRelationLabel(item.relation_suggestion)}
+              {formatRelationLabel(modelRelation)}
             </span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-[var(--cavil-ink)]">
-            {item.relation_reason ||
+            {modelReason ||
               "No relation rationale provided; treat as unverified until reviewed."}
           </p>
         </section>
@@ -463,6 +575,11 @@ export function EvidenceCard({
                   Human: {formatRelationLabel(item.human_relation)}
                 </span>
               )}
+              <span
+                className={`rounded-[var(--cavil-radius-sm)] border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${getRelationBadgeClasses(effectiveRelation)}`}
+              >
+                Effective: {formatRelationLabel(effectiveRelation)}
+              </span>
             </div>
           </div>
 
@@ -585,8 +702,12 @@ export function EvidenceCard({
 
         <div className="mt-2.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
           {QUALITY_DIMENSION_META.map((dim) => {
-            const level = item.quality_dimensions?.[dim.key] ?? "unknown";
-            const explanation = explanations[dim.key];
+            const level =
+              item.quality_dimensions?.[dim.key] ??
+              "unknown";
+            const explanation =
+              explanations[dim.key] ??
+              (dim.key === "recency" ? explanations.freshness : null);
             return (
               <div
                 key={dim.key}

@@ -13,6 +13,7 @@ import {
   getEvidenceMatrix,
   reviewEvidenceItem,
   syncEvidenceMatrix,
+  verifyEvidenceMatrix,
 } from "@/lib/api/evidence";
 import {
   WorkspaceShell,
@@ -224,6 +225,8 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const [activeHypothesisTab, setActiveHypothesisTab] = useState<string>("all");
   const [sourceTypeFilter, setSourceTypeFilter] = useState<string>("all");
@@ -353,6 +356,23 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
     }
   };
 
+  const handleVerifyEvidence = async () => {
+    setIsVerifying(true);
+    setVerifyError(null);
+    try {
+      const verified = await verifyEvidenceMatrix(
+        decisionId,
+        matrix?.run_id ?? undefined,
+      );
+      setMatrix(verified);
+      setError(null);
+    } catch (err) {
+      setVerifyError(getErrorMessage(err));
+    } finally {
+      setIsVerifying(false);
+    }
+  };
+
   const handleReviewItem = async (
     evidenceId: string,
     payload: EvidenceReviewPatchPayload,
@@ -475,7 +495,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
 
   const visibleHypothesisGroups = useMemo(() => {
     if (!matrix) return [];
-    return matrix.hypothesis_groups
+    const groups = matrix.hypothesis_groups
       .filter(
         (group) =>
           effectiveHypothesisTab === "all" ||
@@ -498,7 +518,46 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
           totalInGroup: groupItems.length,
           filteredItems,
         };
-      });
+      })
+      .map((entry, sourceOrder) => ({ ...entry, sourceOrder }));
+
+    const compareAxis = (
+      left: string | undefined,
+      right: string | undefined,
+      order: readonly string[],
+    ) => {
+      const rank = (value: string | undefined) => {
+        if (!value) return order.length;
+        const index = order.indexOf(value);
+        return index < 0 ? order.length : index;
+      };
+      return rank(left) - rank(right);
+    };
+
+    return groups
+      .sort((left, right) => {
+        const leftPriority = left.group.priority_assessment;
+        const rightPriority = right.group.priority_assessment;
+        return (
+          compareAxis(
+            leftPriority?.impact_if_wrong,
+            rightPriority?.impact_if_wrong,
+            ["high", "medium", "low"],
+          ) ||
+          compareAxis(
+            leftPriority?.evidence_sufficiency,
+            rightPriority?.evidence_sufficiency,
+            ["low", "medium", "high"],
+          ) ||
+          compareAxis(
+            leftPriority?.ease_of_reversal,
+            rightPriority?.ease_of_reversal,
+            ["low", "medium", "high"],
+          ) ||
+          left.sourceOrder - right.sourceOrder
+        );
+      })
+      .map(({ sourceOrder: _sourceOrder, ...entry }) => entry);
   }, [
     matrix,
     effectiveHypothesisTab,
@@ -725,13 +784,21 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                   >
                     {isSyncing ? "Syncing..." : "Sync Latest Research"}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleVerifyEvidence()}
+                    disabled={isVerifying || !matrix.run_id}
+                    className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] px-3.5 py-2 text-xs font-medium text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)] disabled:opacity-50"
+                  >
+                    {isVerifying ? "Running NLI…" : "Verify Evidence"}
+                  </button>
                 </div>
               </div>
             </header>
 
             <div className="mx-auto w-full max-w-7xl space-y-6 p-5 lg:p-8">
               {/* Inline Error Banner (non-fatal refresh/sync errors) */}
-              {(error || syncError) && (
+              {(error || syncError || verifyError) && (
                 <div
                   role="alert"
                   className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-white)] px-4 py-3 text-xs text-[var(--cavil-ink)]"
@@ -740,7 +807,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                     <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--cavil-accent)]">
                       Evidence Workspace Error
                     </p>
-                    <p className="mt-0.5">{syncError || error}</p>
+                    <p className="mt-0.5">{verifyError || syncError || error}</p>
                   </div>
                   <button
                     type="button"
@@ -1161,6 +1228,20 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                   )}
 
                   {/* Hypothesis Sections */}
+                  <aside
+                    aria-label="Hypothesis ordering"
+                    className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-4 py-3 text-xs leading-relaxed text-[var(--cavil-muted)]"
+                  >
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-ink)]">
+                      Assumption order · lexicographic, not a composite score
+                    </span>
+                    <p className="mt-1">
+                      Impact if wrong: high first; evidence sufficiency: low
+                      first; ease of reversal: low first. Exact ties retain
+                      their incoming order. Hypotheses without a priority
+                      assessment follow assessed hypotheses.
+                    </p>
+                  </aside>
                   {visibleHypothesisGroups.length === 0 ? (
                     <div className="rounded-[var(--cavil-radius-md)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] p-6 text-center text-xs text-[var(--cavil-muted)]">
                       No hypothesis groups were returned for this research run.
@@ -1170,20 +1251,16 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                       {visibleHypothesisGroups.map(
                         ({ group, totalInGroup, filteredItems }) => {
                           const impact =
-                            group.risk_assessment?.impact_if_false ??
-                            group.risk?.impact_if_false ??
                             group.impact_if_false ??
                             null;
                           const uncertainty =
-                            group.risk_assessment?.evidence_uncertainty ??
-                            group.risk?.evidence_uncertainty ??
                             group.evidence_uncertainty ??
                             null;
                           const reversibility =
-                            group.risk_assessment?.reversibility ??
-                            group.risk?.reversibility ??
                             group.reversibility ??
                             null;
+                          const priority = group.priority_assessment ?? null;
+                          const priorityRationale = priority?.reason ?? null;
 
                           const supportingItems = filteredItems.filter(
                             (item) => item.branch === "supporting",
@@ -1250,6 +1327,32 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                                   </div>
                                 </div>
                               </div>
+                              {(priority || priorityRationale) && (
+                                <div className="border-b border-[var(--cavil-line)] bg-[var(--cavil-white)] px-5 py-3">
+                                  <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-muted)]">
+                                    Transparent Priority Assessment
+                                  </p>
+                                  {priority && (
+                                    <dl className="mt-2 grid gap-2 text-[11px] sm:grid-cols-3">
+                                      <div>
+                                        <dt className="text-[var(--cavil-muted)]">Impact if wrong</dt>
+                                        <dd className="mt-0.5 font-mono uppercase text-[var(--cavil-ink)]">{priority.impact_if_wrong}</dd>
+                                      </div>
+                                      <div>
+                                        <dt className="text-[var(--cavil-muted)]">Evidence sufficiency</dt>
+                                        <dd className="mt-0.5 font-mono uppercase text-[var(--cavil-ink)]">{priority.evidence_sufficiency}</dd>
+                                      </div>
+                                      <div>
+                                        <dt className="text-[var(--cavil-muted)]">Ease of reversal</dt>
+                                        <dd className="mt-0.5 font-mono uppercase text-[var(--cavil-ink)]">{priority.ease_of_reversal}</dd>
+                                      </div>
+                                    </dl>
+                                  )}
+                                  {priorityRationale && (
+                                    <p className="mt-2 text-xs leading-relaxed text-[var(--cavil-ink)]">{priorityRationale}</p>
+                                  )}
+                                </div>
+                              )}
 
                               {/* Grouped Supporting vs Disconfirming Evidence */}
                               <div className="space-y-6 p-5">

@@ -1,7 +1,6 @@
 import type {
   DecisionStatus,
   OrdinalRiskLevel,
-  RiskAssessment,
 } from "@/types/decision";
 import type {
   AdapterStatusItem,
@@ -46,15 +45,52 @@ export interface QualityDimensions {
   specificity: QualityLevel;
   segment_fit: QualityLevel;
   independence: QualityLevel;
+  behavioral_proximity?: QualityLevel;
 }
 
 export interface QualityExplanations {
   authority?: string | null;
   recency?: string | null;
+  freshness?: string | null;
   specificity?: string | null;
   segment_fit?: string | null;
   independence?: string | null;
-  [key: string]: string | null | undefined;
+  behavioral_proximity?: string | null;
+}
+
+export interface EvidenceVerification {
+  status: "verified" | "ambiguous" | "unavailable" | "failed";
+  model_id: string;
+  revision: string | null;
+  runtime_label_mapping: Record<string, string> | null;
+  raw_label: string | null;
+  suggested_relation: EvidenceRelation | null;
+  relation_reason: string | null;
+}
+
+export interface EvidenceDedup {
+  duplicate_of_id: string | null;
+  occurrence_count: number;
+  independence_group: string;
+  syndicated: boolean;
+}
+
+export interface SegmentCaveat {
+  mismatched: boolean;
+  explanation: string | null;
+}
+
+export interface ContradictionGroup {
+  group_id: string;
+  is_genuine: boolean;
+  explanation: string;
+}
+
+export interface PriorityAssessment {
+  impact_if_wrong: "low" | "medium" | "high";
+  evidence_sufficiency: "low" | "medium" | "high";
+  ease_of_reversal: "low" | "medium" | "high";
+  reason: string;
 }
 
 export interface ReviewEventItem {
@@ -93,6 +129,11 @@ export interface EvidenceItem {
   relation_suggestion: EvidenceRelation;
   relation_reason: string;
   epistemic_status?: string;
+  verification?: EvidenceVerification | null;
+  dedup?: EvidenceDedup | null;
+  segment_caveat?: SegmentCaveat | null;
+  contradiction_group?: ContradictionGroup | null;
+  priority_assessment?: PriorityAssessment | null;
   quality_dimensions: QualityDimensions;
   quality_explanations?: QualityExplanations | null;
   limitations: string[];
@@ -113,11 +154,10 @@ export interface HypothesisEvidenceGroup {
   statement: string;
   why_it_matters?: string | null;
   falsifier: string;
-  risk_assessment?: RiskAssessment | null;
-  risk?: RiskAssessment | null;
   impact_if_false?: OrdinalRiskLevel | null;
   evidence_uncertainty?: OrdinalRiskLevel | null;
   reversibility?: OrdinalRiskLevel | null;
+  priority_assessment?: PriorityAssessment | null;
   items?: EvidenceItem[];
   supporting_count?: number;
   disconfirming_count?: number;
@@ -228,10 +268,11 @@ export const QUALITY_DIMENSION_META: ReadonlyArray<{
   label: string;
 }> = [
   { key: "authority", label: "Authority" },
-  { key: "recency", label: "Recency" },
+  { key: "recency", label: "Recency / Freshness" },
   { key: "specificity", label: "Specificity" },
   { key: "segment_fit", label: "Segment Fit" },
   { key: "independence", label: "Independence" },
+  { key: "behavioral_proximity", label: "Behavioral Proximity" },
 ] as const;
 
 export function formatSourceTypeLabel(sourceType: string): string {

@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     OLLAMA_TIMEOUT_SECONDS: int = 120
 
     NLI_MODEL: str = "cross-encoder/nli-deberta-v3-small"
+    NLI_REVISION: str | None = None
     HF_HOME: str = "../.cache/huggingface"
 
     GITHUB_TOKEN: str = ""

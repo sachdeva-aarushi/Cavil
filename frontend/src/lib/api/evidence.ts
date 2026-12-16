@@ -164,6 +164,19 @@ export async function syncEvidenceMatrix(
   );
 }
 
+export async function verifyEvidenceMatrix(
+  decisionId: string,
+  runId?: string,
+): Promise<EvidenceMatrixResponse> {
+  return evidenceRequest<EvidenceMatrixResponse>(
+    `/api/decisions/${encodeURIComponent(decisionId)}/evidence/verify`,
+    {
+      method: "POST",
+      body: JSON.stringify(runId ? { run_id: runId } : {}),
+    },
+  );
+}
+
 export async function reviewEvidenceItem(
   evidenceId: string,
   payload: EvidenceReviewPatchPayload,

@@ -22,17 +22,22 @@ from app.db.models import (
     utcnow,
 )
 from app.schemas.evidence import (
+    ContradictionGroup,
+    DedupMetadata,
     EVIDENCE_WORKSPACE_SCOPE_NOTE,
     EvidenceItem,
     EvidenceMatrixResponse,
     EvidenceRelation,
     EvidenceSummaryCounts,
     HypothesisEvidenceGroup,
+    NliVerification,
+    PriorityAssessment,
     QualityDimensions,
     QualityLevel,
     ReviewEventItem,
     ReviewEvidenceRequest,
     ReviewStatus,
+    SegmentCaveat,
     SyncEvidenceRequest,
 )
 from app.schemas.investigation import WorkflowProgressEvent
@@ -263,13 +268,28 @@ def _assess_candidate_quality_and_limitations(
         "specificity": specificity_lvl,
         "segment_fit": segment_lvl,
         "independence": independence_lvl,
+        "behavioral_proximity": (
+            "high"
+            if candidate.source_type == "internal_csv"
+            else "medium"
+            if candidate.source_type in {"github", "hn"}
+            else "unknown"
+        ),
     }
     quality_explanations: dict[str, str] = {
         "authority": authority_exp,
         "recency": recency_exp,
+        "freshness": recency_exp,
         "specificity": specificity_exp,
         "segment_fit": segment_exp,
         "independence": independence_exp,
+        "behavioral_proximity": (
+            "Internal observed behavior or operational records are closer to behavior than intent."
+            if candidate.source_type == "internal_csv"
+            else "Community or public-source reports show expressed observations, not measured behavior."
+            if candidate.source_type in {"github", "hn"}
+            else "No direct behavioral outcome or usage observation is established."
+        ),
     }
 
     limitations: list[str] = []
@@ -345,6 +365,38 @@ def _serialize_evidence_record(record: EvidenceRecord) -> EvidenceItem:
     effective_relation: EvidenceRelation = (
         record.human_relation or record.relation_suggestion  # type: ignore[assignment]
     )
+    verification = (
+        NliVerification.model_validate(record.verification_json)
+        if record.verification_json
+        else None
+    )
+    dedup_payload = dict(record.dedup_json or {})
+    dedup = DedupMetadata.model_validate(
+        {
+            "duplicate_of_id": dedup_payload.get("duplicate_of_id"),
+            "occurrence_count": dedup_payload.get(
+                "occurrence_count",
+                record.duplicate_count,
+            ),
+            "independence_group": dedup_payload.get(
+                "independence_group",
+                record.independence_group,
+            ),
+            "syndicated": dedup_payload.get(
+                "syndicated",
+                record.duplicate_count > 1,
+            ),
+        }
+    )
+    quality_explanations = dict(record.quality_explanations_json or {})
+    quality_explanations.setdefault(
+        "behavioral_proximity",
+        "Behavioral proximity could not be established without outcome or usage evidence.",
+    )
+    quality_explanations.setdefault(
+        "freshness",
+        quality_explanations.get("recency", "Freshness could not be established."),
+    )
     return EvidenceItem(
         evidence_id=record.evidence_id,
         decision_id=record.decision_id,
@@ -368,8 +420,25 @@ def _serialize_evidence_record(record: EvidenceRecord) -> EvidenceItem:
         relation_reason=record.relation_reason,
         epistemic_status=record.epistemic_status,
         quality_dimensions=QualityDimensions.model_validate(record.quality_dimensions_json),
-        quality_explanations=dict(record.quality_explanations_json or {}),
+        quality_explanations=quality_explanations,
         limitations=list(record.limitations_json or []),
+        verification=verification,
+        dedup=dedup,
+        segment_caveat=(
+            SegmentCaveat.model_validate(record.segment_caveat_json)
+            if record.segment_caveat_json
+            else None
+        ),
+        contradiction_group=(
+            ContradictionGroup.model_validate(record.contradiction_group_json)
+            if record.contradiction_group_json
+            else None
+        ),
+        priority_assessment=(
+            PriorityAssessment.model_validate(record.priority_assessment_json)
+            if record.priority_assessment_json
+            else None
+        ),
         review_status=record.review_status,  # type: ignore[arg-type]
         human_relation=record.human_relation,  # type: ignore[arg-type]
         effective_relation=effective_relation,
@@ -603,6 +672,24 @@ def _build_hypothesis_groups(
                 impact_if_false=hyp.impact_if_false,
                 evidence_uncertainty=hyp.evidence_uncertainty,
                 reversibility=hyp.reversibility,
+                priority_assessment=PriorityAssessment(
+                    impact_if_wrong=hyp.impact_if_false,  # type: ignore[arg-type]
+                    evidence_sufficiency={
+                        "low": "high",
+                        "medium": "medium",
+                        "high": "low",
+                    }[hyp.evidence_uncertainty],  # type: ignore[arg-type]
+                    ease_of_reversal={
+                        "low": "high",
+                        "medium": "medium",
+                        "high": "low",
+                    }[hyp.reversibility],  # type: ignore[arg-type]
+                    reason=(
+                        f"Impact if wrong is {hyp.impact_if_false}; evidence uncertainty is "
+                        f"{hyp.evidence_uncertainty}; reversibility is {hyp.reversibility}. "
+                        "Presented as separate ordinal axes, not a composite score."
+                    ),
+                ),
                 supporting_count=branch_counts.get("supporting", 0),
                 disconfirming_count=branch_counts.get("disconfirming", 0),
                 accepted_count=status_counts.get("accepted", 0),

@@ -1,0 +1,100 @@
+[
+  {
+    "id": "runtime-entailment",
+    "excerpt": "The team reports that mandatory approval gates are required for remediation.",
+    "hypothesis": "AI remediation will remain under human approval.",
+    "nli": {
+      "status": "verified",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": "test-runtime-revision",
+      "runtime_label_mapping": {"0": "neutral", "1": "entailment", "2": "contradiction"},
+      "raw_label": "LABEL_1",
+      "suggested_relation": "supports",
+      "relation_reason": "Runtime label mapping identified entailment."
+    }
+  },
+  {
+    "id": "runtime-contradiction",
+    "excerpt": "The product runs remediation automatically without an approval gate.",
+    "hypothesis": "AI remediation will remain under human approval.",
+    "nli": {
+      "status": "verified",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": "test-runtime-revision",
+      "runtime_label_mapping": {"LABEL_0": "contradiction", "LABEL_1": "entailment", "LABEL_2": "neutral"},
+      "raw_label": "LABEL_0",
+      "suggested_relation": "contradicts",
+      "relation_reason": "Runtime contradiction label was mapped."
+    }
+  },
+  {
+    "id": "runtime-neutral",
+    "excerpt": "A remediation dashboard is available on the product roadmap.",
+    "hypothesis": "AI remediation will reduce incident MTTR.",
+    "nli": {
+      "status": "verified",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": null,
+      "runtime_label_mapping": {"entail": "entailment", "contra": "contradiction", "other": "neutral"},
+      "raw_label": "other",
+      "suggested_relation": "neutral",
+      "relation_reason": "The passage is related but does not establish MTTR impact."
+    }
+  },
+  {
+    "id": "runtime-qualifying",
+    "excerpt": "MTTR may improve for teams that complete configuration and use human review.",
+    "hypothesis": "AI remediation will reduce incident MTTR.",
+    "nli": {
+      "status": "verified",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": "test-runtime-revision",
+      "runtime_label_mapping": {"0": "entailment", "1": "neutral", "2": "contradiction"},
+      "raw_label": "LABEL_0",
+      "suggested_relation": "qualifies",
+      "relation_reason": "The result applies only after successful configuration and review."
+    }
+  },
+  {
+    "id": "runtime-unverified",
+    "excerpt": "The source passage could not be retrieved completely.",
+    "hypothesis": "AI remediation will reduce incident MTTR.",
+    "nli": {
+      "status": "unavailable",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": null,
+      "runtime_label_mapping": null,
+      "raw_label": null,
+      "suggested_relation": "unverified",
+      "relation_reason": "Inference could not establish a relation."
+    }
+  },
+  {
+    "id": "ambiguous",
+    "excerpt": "The rollout may require approval in some environments.",
+    "hypothesis": "AI remediation will remain under human approval.",
+    "nli": {
+      "status": "ambiguous",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": "test-runtime-revision",
+      "runtime_label_mapping": {"0": "entailment", "1": "contradiction", "2": "neutral"},
+      "raw_label": "LABEL_2",
+      "suggested_relation": null,
+      "relation_reason": "Scores are ambiguous and require human review."
+    }
+  },
+  {
+    "id": "failed",
+    "excerpt": "Not available.",
+    "hypothesis": "AI remediation will reduce incident MTTR.",
+    "nli": {
+      "status": "failed",
+      "model_id": "cross-encoder/nli-deberta-v3-small",
+      "revision": null,
+      "runtime_label_mapping": null,
+      "raw_label": null,
+      "suggested_relation": null,
+      "relation_reason": "Local model loading failed."
+    }
+  }
+]

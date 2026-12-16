@@ -34,6 +34,46 @@ class QualityDimensions(BaseModel):
     specificity: QualityLevel
     segment_fit: QualityLevel
     independence: QualityLevel
+    behavioral_proximity: QualityLevel = "unknown"
+
+
+class NliVerification(BaseModel):
+    """Transparent local-NLI diagnostic attached to an evidence item."""
+
+    status: Literal["verified", "ambiguous", "unavailable", "failed"]
+    model_id: str
+    revision: str | None = None
+    runtime_label_mapping: dict[str, str] | None = None
+    raw_label: str | None = None
+    suggested_relation: EvidenceRelation | None = None
+    relation_reason: str | None = None
+
+
+class DedupMetadata(BaseModel):
+    duplicate_of_id: str | None = None
+    occurrence_count: int = Field(default=1, ge=1)
+    independence_group: str
+    syndicated: bool = False
+
+
+class SegmentCaveat(BaseModel):
+    mismatched: bool
+    explanation: str | None = None
+
+
+class ContradictionGroup(BaseModel):
+    group_id: str
+    is_genuine: bool
+    explanation: str
+
+
+class PriorityAssessment(BaseModel):
+    """Transparent ordinal hypothesis priority dimensions; no composite score."""
+
+    impact_if_wrong: Literal["low", "medium", "high"]
+    evidence_sufficiency: Literal["low", "medium", "high"]
+    ease_of_reversal: Literal["low", "medium", "high"]
+    reason: str
 
 
 class ReviewEventItem(BaseModel):
@@ -81,6 +121,11 @@ class EvidenceItem(BaseModel):
     quality_dimensions: QualityDimensions
     quality_explanations: dict[str, str] = Field(default_factory=dict)
     limitations: list[str] = Field(default_factory=list)
+    verification: NliVerification | None = None
+    dedup: DedupMetadata | None = None
+    segment_caveat: SegmentCaveat | None = None
+    contradiction_group: ContradictionGroup | None = None
+    priority_assessment: PriorityAssessment | None = None
     review_status: ReviewStatus
     human_relation: EvidenceRelation | None = None
     effective_relation: EvidenceRelation
@@ -101,6 +146,7 @@ class HypothesisEvidenceGroup(BaseModel):
     impact_if_false: str
     evidence_uncertainty: str
     reversibility: str
+    priority_assessment: PriorityAssessment | None = None
     supporting_count: int = 0
     disconfirming_count: int = 0
     accepted_count: int = 0

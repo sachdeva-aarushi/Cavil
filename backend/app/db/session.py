@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.db.models import Base
@@ -45,6 +46,27 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
     active_engine = target_engine or engine
     async with active_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        if str(active_engine.url).startswith("sqlite"):
+            columns = await conn.run_sync(
+                lambda sync_conn: {
+                    row[1]
+                    for row in sync_conn.execute(text("PRAGMA table_info(evidence_items)"))
+                }
+            )
+            migrations = {
+                "verification_json": "TEXT NOT NULL DEFAULT '{}'",
+                "dedup_json": "TEXT NOT NULL DEFAULT '{}'",
+                "segment_caveat_json": "TEXT",
+                "contradiction_group_json": "TEXT",
+                "priority_assessment_json": "TEXT",
+            }
+            for column, declaration in migrations.items():
+                if column not in columns:
+                    await conn.execute(
+                        text(
+                            f"ALTER TABLE evidence_items ADD COLUMN {column} {declaration}"
+                        )
+                    )
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

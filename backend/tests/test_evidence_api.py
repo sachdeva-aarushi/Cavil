@@ -354,8 +354,17 @@ async def test_materializes_candidates_with_partial_status_quality_and_limitatio
             "specificity",
             "segment_fit",
             "independence",
+            "behavioral_proximity",
         }
-        assert set(item["quality_explanations"].keys()) == set(item["quality_dimensions"].keys())
+        assert set(item["quality_explanations"].keys()) >= {
+            "authority",
+            "recency",
+            "freshness",
+            "specificity",
+            "segment_fit",
+            "independence",
+            "behavioral_proximity",
+        }
         assert any("Pre-NLI" in lim for lim in item["limitations"])
 
     csv_items = [i for i in data["items"] if i["source_type"] == "internal_csv"]
