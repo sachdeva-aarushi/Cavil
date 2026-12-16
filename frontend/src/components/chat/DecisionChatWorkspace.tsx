@@ -9,6 +9,7 @@ import {
   type ResearchGateResult,
 } from "@/components/brief/DecisionBriefPanel";
 import { HypothesisBoard } from "@/components/decision/HypothesisBoard";
+import { ResearchRunPanel } from "@/components/decision/ResearchRunPanel";
 import {
   WorkspaceShell,
   type WorkspaceStatusPill,
@@ -27,6 +28,10 @@ import {
   updateDecision,
 } from "@/lib/api/decisions";
 import {
+  listInvestigationResearchRuns,
+  startResearchRun,
+} from "@/lib/api/research";
+import {
   DECISION_TYPE_OPTIONS,
   formatFieldLabel,
   type BriefFieldKey,
@@ -36,6 +41,7 @@ import {
   type InvestigationResponse,
   type UpdateDecisionPayload,
 } from "@/types/decision";
+import type { ResearchRunResponse } from "@/types/research";
 
 interface DecisionChatWorkspaceProps {
   initialDecisionId?: string | null;
@@ -168,6 +174,12 @@ export function DecisionChatWorkspace({
   const [investigationError, setInvestigationError] = useState<string | null>(
     null,
   );
+  const [researchRun, setResearchRun] = useState<ResearchRunResponse | null>(
+    null,
+  );
+  const [researchLoading, setResearchLoading] = useState(false);
+  const [researchStarting, setResearchStarting] = useState(false);
+  const [researchError, setResearchError] = useState<string | null>(null);
 
   const [mobileTab, setMobileTab] = useState<"chat" | "brief">("chat");
 
@@ -213,6 +225,8 @@ export function DecisionChatWorkspace({
       setGateResult(null);
       setInvestigation(null);
       setInvestigationError(null);
+      setResearchRun(null);
+      setResearchError(null);
       try {
         const response = await getDecision(decisionId);
         setActiveDecisionId(response.decision_id);
@@ -286,6 +300,38 @@ export function DecisionChatWorkspace({
       cancelled = true;
     };
   }, [initialDecisionId, fetchExistingInvestigations]);
+
+  useEffect(() => {
+    const investigationId = investigation?.investigation_id;
+    if (!investigationId) {
+      return;
+    }
+
+    let cancelled = false;
+
+    (async () => {
+      setResearchLoading(true);
+      setResearchError(null);
+      try {
+        const res = await listInvestigationResearchRuns(investigationId);
+        if (!cancelled) {
+          setResearchRun(res.items.length > 0 ? res.items[0] : null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setResearchError(getErrorMessage(err));
+        }
+      } finally {
+        if (!cancelled) {
+          setResearchLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [investigation?.investigation_id]);
 
   useEffect(() => {
     if (detail?.messages.length) {
@@ -447,6 +493,8 @@ export function DecisionChatWorkspace({
     setGateResult(null);
     setInvestigation(null);
     setInvestigationError(null);
+    setResearchRun(null);
+    setResearchError(null);
 
     try {
       const updated = await restartDecision(detail.decision_id);
@@ -508,6 +556,20 @@ export function DecisionChatWorkspace({
     }
   };
 
+  const handleStartResearch = async () => {
+    if (!investigation?.investigation_id || researchStarting) return;
+    setResearchStarting(true);
+    setResearchError(null);
+    try {
+      const created = await startResearchRun(investigation.investigation_id, {});
+      setResearchRun(created);
+    } catch (err) {
+      setResearchError(getErrorMessage(err));
+    } finally {
+      setResearchStarting(false);
+    }
+  };
+
   const handleNewInvestigation = () => {
     setActiveDecisionId(null);
     setDetail(null);
@@ -518,6 +580,8 @@ export function DecisionChatWorkspace({
     setGateResult(null);
     setInvestigation(null);
     setInvestigationError(null);
+    setResearchRun(null);
+    setResearchError(null);
     setTargetField(null);
     setMobileTab("chat");
 
@@ -1129,7 +1193,7 @@ export function DecisionChatWorkspace({
             isTestingGate ||
             investigationLoading ||
             investigationError !== null) && (
-            <div id="hypotheses" className="px-4 pb-6 lg:px-6">
+            <div id="hypotheses" className="space-y-6 px-4 pb-6 lg:px-6">
               <HypothesisBoard
                 investigation={investigation}
                 isLoading={isTestingGate || investigationLoading}
@@ -1137,7 +1201,23 @@ export function DecisionChatWorkspace({
                 isConfirmed={detail.status === "confirmed"}
                 onRunInterpretation={() => void handleTriggerResearchGate()}
                 onRetry={() => void handleTriggerResearchGate()}
+                researchRunStatus={researchRun?.status ?? null}
               />
+
+              {investigation && (
+                <div id="research-run">
+                  <ResearchRunPanel
+                    investigationId={investigation.investigation_id}
+                    hypotheses={investigation.hypotheses}
+                    run={researchRun}
+                    isLoading={researchLoading}
+                    isStarting={researchStarting}
+                    error={researchError}
+                    onStartResearch={() => void handleStartResearch()}
+                    onRetry={() => void handleStartResearch()}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>

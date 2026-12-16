@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -88,6 +88,11 @@ class DecisionRecord(Base):
         back_populates="decision",
         cascade="all, delete-orphan",
         order_by="SourceRecord.created_at",
+    )
+    research_runs: Mapped[list[ResearchRunRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="ResearchRunRecord.created_at",
     )
 
 
@@ -214,6 +219,11 @@ class InvestigationRecord(Base):
         back_populates="investigation",
         cascade="all, delete-orphan",
         order_by="HypothesisRecord.position",
+    )
+    research_runs: Mapped[list[ResearchRunRecord]] = relationship(
+        back_populates="investigation",
+        cascade="all, delete-orphan",
+        order_by="ResearchRunRecord.created_at",
     )
 
 
@@ -450,3 +460,190 @@ class SourcePassageRecord(Base):
     )
 
     source: Mapped[SourceRecord] = relationship(back_populates="passages")
+
+
+class ResearchRunRecord(Base):
+    """Persisted autonomous research run for an investigation."""
+
+    __tablename__ = "research_runs"
+
+    run_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("RUN", 6),
+    )
+    investigation_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("investigations.investigation_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    current_stage: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="S2_research_planner",
+    )
+    planner_model_used: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    planner_is_fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    planner_fallback_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    budget_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    usage_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    adapter_statuses_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    investigation: Mapped[InvestigationRecord] = relationship(back_populates="research_runs")
+    decision: Mapped[DecisionRecord] = relationship(back_populates="research_runs")
+    query_plans: Mapped[list[ResearchQueryPlanRecord]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="ResearchQueryPlanRecord.created_at",
+    )
+    evidence_candidates: Mapped[list[EvidenceCandidateRecord]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="EvidenceCandidateRecord.created_at",
+    )
+
+
+class ResearchQueryPlanRecord(Base):
+    """Persisted supporting or disconfirming query plan for a hypothesis."""
+
+    __tablename__ = "research_query_plans"
+
+    plan_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("PLN", 6),
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("research_runs.run_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    investigation_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("investigations.investigation_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    branch: Mapped[str] = mapped_column(String(32), nullable=False)
+    query_text: Mapped[str] = mapped_column(Text, nullable=False)
+    target_adapters_json: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    run: Mapped[ResearchRunRecord] = relationship(back_populates="query_plans")
+
+
+class EvidenceCandidateRecord(Base):
+    """Persisted normalized raw evidence candidate retrieved during a research run."""
+
+    __tablename__ = "evidence_candidates"
+
+    candidate_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("EVC", 6),
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("research_runs.run_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    investigation_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("investigations.investigation_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    plan_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("research_query_plans.plan_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    branch: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    locator: Mapped[str] = mapped_column(String(255), nullable=False)
+    excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    independence_group: Mapped[str] = mapped_column(String(255), nullable=False)
+    duplicate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    bm25_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    epistemic_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="raw_candidate",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    run: Mapped[ResearchRunRecord] = relationship(back_populates="evidence_candidates")

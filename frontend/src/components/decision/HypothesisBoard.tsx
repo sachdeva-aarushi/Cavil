@@ -19,6 +19,7 @@ interface HypothesisBoardProps {
   isConfirmed: boolean;
   onRunInterpretation?: () => void;
   onRetry?: () => void;
+  researchRunStatus?: string | null;
 }
 
 function formatTimestamp(iso?: string | null): string {
@@ -161,6 +162,7 @@ export function HypothesisBoard({
   isConfirmed,
   onRunInterpretation,
   onRetry,
+  researchRunStatus,
 }: HypothesisBoardProps) {
   if (isLoading) {
     return (
@@ -311,6 +313,16 @@ export function HypothesisBoard({
             <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-2.5 py-1 font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-white)]">
               Status: {investigation.status}
             </span>
+            {investigation.hypotheses.length > 0 && (
+              <a
+                href="#research-run"
+                className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-dark-hover)]"
+              >
+                {researchRunStatus
+                  ? `Research: ${researchRunStatus}`
+                  : "Adversarial Research ↓"}
+              </a>
+            )}
             {onRunInterpretation && (
               <button
                 type="button"
