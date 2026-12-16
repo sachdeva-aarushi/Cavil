@@ -1,0 +1,98 @@
+[
+  {
+    "id": "pending-evidence-blocker",
+    "review_status": "pending",
+    "expected_status": "draft",
+    "expected_evidence_status": "incomplete",
+    "expected_blocker": "INCOMPLETE_EVIDENCE_REVIEW"
+  },
+  {
+    "id": "unresolved-evidence-blocker",
+    "review_status": "unresolved",
+    "expected_status": "draft",
+    "expected_evidence_status": "incomplete",
+    "expected_blocker": "INCOMPLETE_EVIDENCE_REVIEW"
+  },
+  {
+    "id": "accepted-evidence-eligible",
+    "review_status": "accepted",
+    "expected_status": "ready_for_approval",
+    "expected_evidence_status": "complete",
+    "expected_linked": true
+  },
+  {
+    "id": "edited-evidence-eligible",
+    "review_status": "edited",
+    "expected_status": "ready_for_approval",
+    "expected_evidence_status": "complete",
+    "expected_linked": true
+  },
+  {
+    "id": "rejected-evidence-excluded",
+    "review_status": "rejected",
+    "expected_status": "draft",
+    "expected_evidence_status": "insufficient",
+    "expected_blocker": "INSUFFICIENT_EVIDENCE",
+    "expected_linked": false
+  },
+  {
+    "id": "missing-baseline",
+    "payload": {
+      "baseline": null,
+      "success_threshold": {"operator": "lte", "value": 30, "unit": "minutes"}
+    },
+    "expected_missing_field": "baseline"
+  },
+  {
+    "id": "missing-success-threshold",
+    "payload": {
+      "baseline": {"value": 45, "unit": "minutes"},
+      "success_threshold": null
+    },
+    "expected_missing_field": "success_threshold"
+  },
+  {
+    "id": "metric-definition-conflict",
+    "payload": {
+      "primary_metric": {
+        "name": "Mean Time to Resolution",
+        "definition": "Median time from incident start to resolution",
+        "unit": "hours"
+      }
+    },
+    "evidence_metadata": {
+      "metric_name": "mean time to resolution",
+      "metric_definition": "Minutes from alert trigger to incident resolution",
+      "unit": "minutes"
+    },
+    "expected_blocker": "METRIC_CONFLICT"
+  },
+  {
+    "id": "blank-metric-name",
+    "payload": {
+      "primary_metric": {"name": "   ", "definition": "Resolution time"}
+    },
+    "expected_422": true
+  },
+  {
+    "id": "baseline-without-value-or-plan",
+    "payload": {
+      "baseline": {"unit": "minutes"}
+    },
+    "expected_422": true
+  },
+  {
+    "id": "invalid-duration",
+    "payload": {
+      "duration_days": 0
+    },
+    "expected_422": true
+  },
+  {
+    "id": "invalid-minimum-observations",
+    "payload": {
+      "minimum_observations": 0
+    },
+    "expected_422": true
+  }
+]

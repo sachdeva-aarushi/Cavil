@@ -125,11 +125,16 @@ function buildWorkflowStages(
       stage_key: "experiment",
       step: "05",
       label: "Experiment",
-      unlocked: false,
+      unlocked,
       isActive: activeStage === "experiment",
-      href: null,
-      statusLabel: unlocked ? "Upcoming" : "Locked",
-      blocked_reason: unlocked ? "Upcoming stage" : lockReason,
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}/experiment` : null,
+      statusLabel:
+        activeStage === "experiment"
+          ? "Active"
+          : unlocked
+            ? "Unlocked"
+            : "Locked",
+      blocked_reason: unlocked ? null : lockReason,
     },
   ];
 }

@@ -104,6 +104,16 @@ class DecisionRecord(Base):
         cascade="all, delete-orphan",
         order_by="ReviewEventRecord.created_at",
     )
+    experiments: Mapped[list[ExperimentRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="ExperimentRecord.created_at",
+    )
+    experiment_approval_events: Mapped[list[ExperimentApprovalRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="ExperimentApprovalRecord.created_at",
+    )
 
 
 class DecisionMessageRecord(Base):
@@ -814,3 +824,159 @@ class ReviewEventRecord(Base):
 
     evidence_item: Mapped[EvidenceRecord] = relationship(back_populates="review_events")
     decision: Mapped[DecisionRecord] = relationship(back_populates="review_events")
+
+
+class ExperimentRecord(Base):
+    """Persisted experiment draft or explicitly approved experiment revision."""
+
+    __tablename__ = "experiments"
+
+    experiment_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("EXP", 8),
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    investigation_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("investigations.investigation_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    run_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("research_runs.run_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="draft",
+    )
+    evidence_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="incomplete",
+    )
+    decision_question: Mapped[str] = mapped_column(Text, nullable=False)
+    target_segment: Mapped[str] = mapped_column(Text, nullable=False)
+    cohort: Mapped[str | None] = mapped_column(Text, nullable=True)
+    inclusion_criteria_json: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    hypothesis_statement: Mapped[str] = mapped_column(Text, nullable=False)
+    falsifier: Mapped[str] = mapped_column(Text, nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    method: Mapped[str | None] = mapped_column(Text, nullable=True)
+    duration_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    primary_metric_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    baseline_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    guardrail_metrics_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    success_threshold_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    failure_conditions_json: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    minimum_observations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    linked_evidence_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    metric_conflicts_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    missing_fields_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    approval_blockers_json: Mapped[list[dict]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    priority_selection_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    scope_note: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="Approval authorizes review of this experiment only; it does not authorize an autonomous build, kill, pivot, or rollout decision.",
+    )
+    approved_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+    decision: Mapped[DecisionRecord] = relationship(back_populates="experiments")
+    approval_events: Mapped[list[ExperimentApprovalRecord]] = relationship(
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        order_by="ExperimentApprovalRecord.created_at",
+    )
+
+
+class ExperimentApprovalRecord(Base):
+    """Append-only approval or rejection snapshot for an experiment."""
+
+    __tablename__ = "experiment_approval_events"
+
+    event_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("EXPAPR", 8),
+    )
+    experiment_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("experiments.experiment_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    experiment: Mapped[ExperimentRecord] = relationship(back_populates="approval_events")
+    decision: Mapped[DecisionRecord] = relationship(
+        back_populates="experiment_approval_events",
+    )

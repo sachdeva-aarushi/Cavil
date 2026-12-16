@@ -518,8 +518,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
           totalInGroup: groupItems.length,
           filteredItems,
         };
-      })
-      .map((entry, sourceOrder) => ({ ...entry, sourceOrder }));
+      });
 
     const compareAxis = (
       left: string | undefined,
@@ -553,11 +552,9 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
             leftPriority?.ease_of_reversal,
             rightPriority?.ease_of_reversal,
             ["low", "medium", "high"],
-          ) ||
-          left.sourceOrder - right.sourceOrder
+          )
         );
-      })
-      .map(({ sourceOrder: _sourceOrder, ...entry }) => entry);
+      });
   }, [
     matrix,
     effectiveHypothesisTab,
@@ -775,6 +772,12 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                     className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3.5 py-2 text-xs font-medium text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)]"
                   >
                     Stage 02: Sources
+                  </Link>
+                  <Link
+                    href={`/decisions/${decisionId}/experiment`}
+                    className="rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-ink)] px-3.5 py-2 text-xs font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-surface)]"
+                  >
+                    Stage 05: Experiment →
                   </Link>
                   <button
                     type="button"
