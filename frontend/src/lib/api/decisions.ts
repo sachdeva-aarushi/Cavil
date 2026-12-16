@@ -6,7 +6,8 @@ import type {
   DecisionDetailResponse,
   DecisionListResponse,
   DeleteDecisionResponse,
-  InvestigationGateResponse,
+  InvestigationListResponse,
+  InvestigationResponse,
   MissingFieldItem,
   RestartDecisionPayload,
   SendMessagePayload,
@@ -241,11 +242,33 @@ export async function deleteDecision(
 
 export async function triggerInvestigationGate(
   decisionId: string,
-): Promise<InvestigationGateResponse> {
-  return request<InvestigationGateResponse>(
+): Promise<InvestigationResponse> {
+  return request<InvestigationResponse>(
     `/api/decisions/${encodeURIComponent(decisionId)}/investigations`,
     {
       method: "POST",
+    },
+  );
+}
+
+export async function listDecisionInvestigations(
+  decisionId: string,
+): Promise<InvestigationListResponse> {
+  return request<InvestigationListResponse>(
+    `/api/decisions/${encodeURIComponent(decisionId)}/investigations`,
+    {
+      method: "GET",
+    },
+  );
+}
+
+export async function getInvestigation(
+  investigationId: string,
+): Promise<InvestigationResponse> {
+  return request<InvestigationResponse>(
+    `/api/investigations/${encodeURIComponent(investigationId)}`,
+    {
+      method: "GET",
     },
   );
 }

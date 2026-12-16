@@ -7,6 +7,7 @@ import {
   DecisionBriefPanel,
   type ResearchGateResult,
 } from "@/components/brief/DecisionBriefPanel";
+import { HypothesisBoard } from "@/components/decision/HypothesisBoard";
 import {
   WorkspaceShell,
   type WorkspaceStatusPill,
@@ -17,6 +18,7 @@ import {
   createDecision,
   deleteDecision,
   getDecision,
+  listDecisionInvestigations,
   listDecisions,
   restartDecision,
   sendDecisionMessage,
@@ -30,6 +32,7 @@ import {
   type DecisionDetailResponse,
   type DecisionSummaryItem,
   type DecisionType,
+  type InvestigationResponse,
   type UpdateDecisionPayload,
 } from "@/types/decision";
 
@@ -158,6 +161,12 @@ export function DecisionChatWorkspace({
   );
   const [briefActionError, setBriefActionError] = useState<string | null>(null);
   const [gateResult, setGateResult] = useState<ResearchGateResult | null>(null);
+  const [investigation, setInvestigation] =
+    useState<InvestigationResponse | null>(null);
+  const [investigationLoading, setInvestigationLoading] = useState(false);
+  const [investigationError, setInvestigationError] = useState<string | null>(
+    null,
+  );
 
   const [mobileTab, setMobileTab] = useState<"chat" | "brief">("chat");
 
@@ -178,22 +187,47 @@ export function DecisionChatWorkspace({
     }
   }, []);
 
-  const fetchDecisionDetail = useCallback(async (decisionId: string) => {
-    setDetailLoading(true);
-    setDetailError(null);
-    setBriefActionError(null);
-    setGateResult(null);
+  const fetchExistingInvestigations = useCallback(async (decisionId: string) => {
+    setInvestigationLoading(true);
+    setInvestigationError(null);
     try {
-      const response = await getDecision(decisionId);
-      setActiveDecisionId(response.decision_id);
-      setDetail(response);
-    } catch (err) {
-      setDetail(null);
-      setDetailError(getErrorMessage(err));
+      const listRes = await listDecisionInvestigations(decisionId);
+      if (listRes.items.length > 0) {
+        setInvestigation(listRes.items[0]);
+      } else {
+        setInvestigation(null);
+      }
+    } catch {
+      // Non-fatal on initial load: user can still trigger interpretation manually.
     } finally {
-      setDetailLoading(false);
+      setInvestigationLoading(false);
     }
   }, []);
+
+  const fetchDecisionDetail = useCallback(
+    async (decisionId: string) => {
+      setDetailLoading(true);
+      setDetailError(null);
+      setBriefActionError(null);
+      setGateResult(null);
+      setInvestigation(null);
+      setInvestigationError(null);
+      try {
+        const response = await getDecision(decisionId);
+        setActiveDecisionId(response.decision_id);
+        setDetail(response);
+        if (response.status === "confirmed") {
+          void fetchExistingInvestigations(response.decision_id);
+        }
+      } catch (err) {
+        setDetail(null);
+        setDetailError(getErrorMessage(err));
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [fetchExistingInvestigations],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -231,6 +265,9 @@ export function DecisionChatWorkspace({
           setActiveDecisionId(response.decision_id);
           setDetail(response);
           setDetailError(null);
+          if (response.status === "confirmed") {
+            void fetchExistingInvestigations(response.decision_id);
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -247,7 +284,7 @@ export function DecisionChatWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [initialDecisionId]);
+  }, [initialDecisionId, fetchExistingInvestigations]);
 
   useEffect(() => {
     if (detail?.messages.length) {
@@ -407,6 +444,8 @@ export function DecisionChatWorkspace({
     setIsRestarting(true);
     setBriefActionError(null);
     setGateResult(null);
+    setInvestigation(null);
+    setInvestigationError(null);
 
     try {
       const updated = await restartDecision(detail.decision_id);
@@ -424,14 +463,20 @@ export function DecisionChatWorkspace({
     if (!detail) return;
     setIsTestingGate(true);
     setGateResult(null);
+    setInvestigationError(null);
 
     try {
       const res = await triggerInvestigationGate(detail.decision_id);
-      const isOpen = res.research_unlocked ?? detail.research_gate.research_unlocked;
+      setInvestigation(res);
+      const isOpen =
+        res.research_unlocked ?? detail.research_gate.research_unlocked;
+      const summaryMessage =
+        res.message ??
+        `Generated ${res.hypotheses.length} falsifiable hypotheses (${res.investigation_id}).`;
       setGateResult({
         kind: isOpen ? "ready" : "blocked",
         statusCode: 200,
-        message: res.message,
+        message: summaryMessage,
       });
     } catch (err) {
       if (err instanceof ApiClientError) {
@@ -446,11 +491,16 @@ export function DecisionChatWorkspace({
           statusCode: err.status,
           message: err.message,
         });
+        if (gateKind === "error") {
+          setInvestigationError(err.message);
+        }
       } else {
+        const msg = getErrorMessage(err);
         setGateResult({
           kind: "error",
-          message: getErrorMessage(err),
+          message: msg,
         });
+        setInvestigationError(msg);
       }
     } finally {
       setIsTestingGate(false);
@@ -465,6 +515,8 @@ export function DecisionChatWorkspace({
     setSendError(null);
     setBriefActionError(null);
     setGateResult(null);
+    setInvestigation(null);
+    setInvestigationError(null);
     setTargetField(null);
     setMobileTab("chat");
 
@@ -1046,6 +1098,23 @@ export function DecisionChatWorkspace({
               />
             </div>
           </div>
+
+          {(detail.status === "confirmed" ||
+            investigation !== null ||
+            isTestingGate ||
+            investigationLoading ||
+            investigationError !== null) && (
+            <div className="px-4 pb-6 lg:px-6">
+              <HypothesisBoard
+                investigation={investigation}
+                isLoading={isTestingGate || investigationLoading}
+                error={investigationError}
+                isConfirmed={detail.status === "confirmed"}
+                onRunInterpretation={() => void handleTriggerResearchGate()}
+                onRetry={() => void handleTriggerResearchGate()}
+              />
+            </div>
+          )}
         </div>
       )}
     </WorkspaceShell>

@@ -373,13 +373,76 @@ async def test_confirmation_gate_and_inline_patch_resets_confirmation(
     assert confirmed["research_gate"]["research_unlocked"] is True
     assert confirmed["research_gate"]["blocked_reason"] is None
 
-    # Research gate is now open -> 501 HYPOTHESIS_ENGINE_PENDING (never fake AI findings)
-    open_research = await client.post(f"/api/decisions/{decision_id}/investigations")
-    assert open_research.status_code == 501
-    open_detail = open_research.json()["detail"]
-    assert open_detail["code"] == "HYPOTHESIS_ENGINE_PENDING"
-    assert open_detail["decision_id"] == decision_id
-    assert open_detail["confirmed_brief"]["desired_outcome"] == "Reduce MTTR by 30%"
+    # Research gate is now open -> 201 Created with persisted InvestigationResponse
+    async def _mock_ollama(_payload: dict) -> dict:
+        return {
+            "hypotheses": [
+                {
+                    "statement": "Mid-market DevOps teams face high alert-triage toil during incidents.",
+                    "why_it_matters": "Without recurring pain, remediation automation will not be adopted.",
+                    "supporting_evidence_needed": ["Support tickets mentioning manual incident triage"],
+                    "disconfirming_evidence_needed": ["Usage logs showing low incident volume"],
+                    "falsifier": "Fewer than 15% of active accounts report triage delays.",
+                    "rationale": "Establishes problem frequency in the target cohort.",
+                    "uncertainty": "Internal ticket volume has not been segmented yet.",
+                    "risk_assessment": {
+                        "impact_if_false": "high",
+                        "evidence_uncertainty": "medium",
+                        "reversibility": "medium",
+                    },
+                },
+                {
+                    "statement": "AI-assisted remediation reduces MTTR without increasing rollback incidents.",
+                    "why_it_matters": "Safety regressions would block production trust.",
+                    "supporting_evidence_needed": ["Pilot MTTR telemetry before and after remediation"],
+                    "disconfirming_evidence_needed": ["Incident postmortems showing failed automated actions"],
+                    "falsifier": "Pilot accounts experience >5% rollback rate or no MTTR gain.",
+                    "rationale": "Connects the feature directly to the desired outcome.",
+                    "uncertainty": "Baseline MTTR variance across accounts is unknown.",
+                    "risk_assessment": {
+                        "impact_if_false": "high",
+                        "evidence_uncertainty": "high",
+                        "reversibility": "medium",
+                    },
+                },
+                {
+                    "statement": "Incumbent observability tools do not already solve this workflow adequately.",
+                    "why_it_matters": "Competitor parity would limit differentiation.",
+                    "supporting_evidence_needed": ["Competitor docs lacking automated remediation"],
+                    "disconfirming_evidence_needed": ["Competitor changelogs shipping native remediation"],
+                    "falsifier": "Primary competitors already offer native one-click remediation.",
+                    "rationale": "Checks external market differentiation.",
+                    "uncertainty": "Competitor adoption rates are unverified.",
+                    "risk_assessment": {
+                        "impact_if_false": "medium",
+                        "evidence_uncertainty": "medium",
+                        "reversibility": "low",
+                    },
+                },
+            ]
+        }
+
+    import app.services.decision_interpreter as interpreter_mod
+
+    original_call = interpreter_mod.call_ollama_chat
+    interpreter_mod.call_ollama_chat = _mock_ollama
+    try:
+        open_research = await client.post(f"/api/decisions/{decision_id}/investigations")
+    finally:
+        interpreter_mod.call_ollama_chat = original_call
+
+    assert open_research.status_code == 201
+    inv = open_research.json()
+    assert inv["investigation_id"].startswith("INV-")
+    assert inv["decision_id"] == decision_id
+    assert inv["status"] == "completed"
+    assert inv["research_unlocked"] is True
+    assert inv["normalized_brief"]["desired_outcome"] == "Reduce MTTR by 30%"
+    assert 3 <= len(inv["hypotheses"]) <= 7
+    assert [h["hypothesis_id"] for h in inv["hypotheses"]] == ["H-001", "H-002", "H-003"]
+    assert len(inv["material_gaps"]) >= 1
+    assert any(evt["stage"] == "S0_decision_interpreter" for evt in inv["events"])
+    assert any(evt["stage"] == "S1_hypothesis_decomposer" for evt in inv["events"])
 
     # Inline PATCH after confirm resets confirmation back to draft/needs_clarification
     edit_after_confirm = await client.patch(
@@ -419,7 +482,8 @@ async def test_confirmation_gate_and_inline_patch_resets_confirmation(
         ).scalars().all()
         stages = {(e.stage, e.status) for e in events}
         assert ("research_gate", "blocked") in stages
-        assert ("research_gate", "pending") in stages
+        assert ("S0_decision_interpreter", "completed") in stages
+        assert ("S1_hypothesis_decomposer", "completed") in stages
         assert ("confirmation", "completed") in stages
 
 

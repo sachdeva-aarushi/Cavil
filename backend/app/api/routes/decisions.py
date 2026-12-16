@@ -15,13 +15,12 @@ from app.schemas.decision import (
     RestartDecisionRequest,
     UpdateDecisionRequest,
 )
+from app.schemas.investigation import InvestigationListResponse, InvestigationResponse
 from app.services.brief_intake import (
     BriefIncompleteError,
     BriefNotConfirmedError,
     DecisionNotFoundError,
-    HypothesisEnginePendingError,
     add_message_service,
-    attempt_investigation_gate_service,
     confirm_decision_service,
     create_decision_service,
     delete_decision_service,
@@ -29,6 +28,10 @@ from app.services.brief_intake import (
     list_decisions_service,
     restart_decision_service,
     update_decision_service,
+)
+from app.services.decision_interpreter import (
+    list_investigations_for_decision_service,
+    run_decision_interpreter_service,
 )
 
 router = APIRouter(prefix="/api/decisions", tags=["decisions"])
@@ -152,14 +155,18 @@ async def delete_decision(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.post("/{decision_id}/investigations")
+@router.post(
+    "/{decision_id}/investigations",
+    response_model=InvestigationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def start_investigation(
     decision_id: str,
     db: DbSession,
-) -> None:
-    """Enforce Decision Brief confirmation gate prior to Prompt 03 research."""
+) -> InvestigationResponse:
+    """Enforce Decision Brief confirmation gate and run Decision Interpreter (S0/S1)."""
     try:
-        await attempt_investigation_gate_service(db, decision_id)
+        return await run_decision_interpreter_service(db, decision_id)
     except DecisionNotFoundError as exc:
         _raise_not_found(exc)
     except BriefNotConfirmedError as exc:
@@ -173,13 +180,15 @@ async def start_investigation(
                 "missing_fields": [item.model_dump() for item in exc.missing_fields],
             },
         ) from exc
-    except HypothesisEnginePendingError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_501_NOT_IMPLEMENTED,
-            detail={
-                "code": "HYPOTHESIS_ENGINE_PENDING",
-                "message": "Decision Brief is confirmed and ready for Prompt 03 hypothesis decomposition.",
-                "decision_id": exc.decision_id,
-                "confirmed_brief": exc.confirmed_brief.model_dump(),
-            },
-        ) from exc
+
+
+@router.get("/{decision_id}/investigations", response_model=InvestigationListResponse)
+async def list_decision_investigations(
+    decision_id: str,
+    db: DbSession,
+) -> InvestigationListResponse:
+    """List persisted investigations for a decision."""
+    try:
+        return await list_investigations_for_decision_service(db, decision_id)
+    except DecisionNotFoundError as exc:
+        _raise_not_found(exc)

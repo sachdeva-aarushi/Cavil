@@ -125,11 +125,107 @@ export interface RestartDecisionPayload {
 
 export interface InvestigationGateResponse {
   decision_id?: string;
+  investigation_id?: string;
   status: string;
   research_unlocked?: boolean;
-  message: string;
+  message?: string;
   next_stage?: string;
   missing_fields?: MissingFieldItem[] | BriefFieldKey[];
+}
+
+export type InvestigationStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "partial"
+  | "failed"
+  | string;
+
+export type OrdinalRiskLevel = "high" | "medium" | "low" | string;
+
+export interface NormalizedBrief {
+  decision_id?: string;
+  title?: string | null;
+  decision_type?: DecisionType | string | null;
+  company_context?: string | null;
+  proposed_decision?: string | null;
+  target_segment?: string | null;
+  desired_outcome?: string | null;
+  constraints?: string | null;
+  known_evidence?: string | null;
+  summary?: string | null;
+  key_assumptions?: string[];
+}
+
+export interface MaterialGapItem {
+  gap_id: string;
+  field: BriefFieldKey | string;
+  severity: "high" | "medium" | "low" | GapSeverity | string;
+  description: string;
+  why_it_matters: string;
+}
+
+export interface RiskAssessment {
+  impact_if_false: OrdinalRiskLevel;
+  evidence_uncertainty: OrdinalRiskLevel;
+  reversibility: OrdinalRiskLevel;
+  rationale?: string | null;
+}
+
+export interface HypothesisItem {
+  hypothesis_id: string;
+  statement: string;
+  why_it_matters: string;
+  supporting_evidence_needed: string[];
+  disconfirming_evidence_needed: string[];
+  falsifier: string;
+  rationale: string;
+  uncertainty: string;
+  risk?: RiskAssessment;
+  risk_assessment?: RiskAssessment;
+}
+
+export interface WorkflowProgressEvent {
+  event_id?: string;
+  stage: string;
+  status: "started" | "completed" | "failed" | "fallback" | "skipped" | string;
+  message: string;
+  timestamp?: string;
+  created_at?: string;
+}
+
+export interface InvestigationError {
+  code: string;
+  message: string;
+  stage?: string | null;
+  retryable?: boolean;
+}
+
+export interface InvestigationResponse {
+  investigation_id: string;
+  decision_id: string;
+  status: InvestigationStatus;
+  current_stage?: string | null;
+  model_used: string | null;
+  is_fallback: boolean;
+  fallback_reason?: string | null;
+  scope_note: string;
+  normalized_brief: NormalizedBrief | null;
+  material_gaps: MaterialGapItem[];
+  hypotheses: HypothesisItem[];
+  events: WorkflowProgressEvent[];
+  error?: InvestigationError | null;
+  created_at: string;
+  updated_at?: string;
+  completed_at?: string | null;
+  research_unlocked?: boolean;
+  message?: string;
+  next_stage?: string;
+}
+
+export interface InvestigationListResponse {
+  items: InvestigationResponse[];
+  total?: number;
 }
 
 export interface DeleteDecisionResponse {
