@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import type { HypothesisItem } from "@/types/decision";
 import type {
   AdapterName,
@@ -403,6 +404,12 @@ export function ResearchRunPanel({
             >
               Status: {run.status}
             </span>
+            <Link
+              href={`/decisions/${run.decision_id}/evidence`}
+              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:border-[var(--cavil-white)]/50 hover:bg-[var(--cavil-dark-hover)]"
+            >
+              Open Evidence Matrix →
+            </Link>
             <button
               type="button"
               onClick={onStartResearch}

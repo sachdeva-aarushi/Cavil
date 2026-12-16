@@ -94,6 +94,16 @@ class DecisionRecord(Base):
         cascade="all, delete-orphan",
         order_by="ResearchRunRecord.created_at",
     )
+    evidence_items: Mapped[list[EvidenceRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="EvidenceRecord.created_at",
+    )
+    review_events: Mapped[list[ReviewEventRecord]] = relationship(
+        back_populates="decision",
+        cascade="all, delete-orphan",
+        order_by="ReviewEventRecord.created_at",
+    )
 
 
 class DecisionMessageRecord(Base):
@@ -647,3 +657,155 @@ class EvidenceCandidateRecord(Base):
     )
 
     run: Mapped[ResearchRunRecord] = relationship(back_populates="evidence_candidates")
+
+
+class EvidenceRecord(Base):
+    """Persisted materialized evidence card with quality metadata and human adjudication."""
+
+    __tablename__ = "evidence_items"
+
+    evidence_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("EV", 6),
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    investigation_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("investigations.investigation_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    run_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("research_runs.run_id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    candidate_id: Mapped[str | None] = mapped_column(
+        String(32),
+        ForeignKey("evidence_candidates.candidate_id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+    )
+    hypothesis_id: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    source_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    canonical_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    excerpt: Mapped[str] = mapped_column(Text, nullable=False)
+    locator: Mapped[str] = mapped_column(String(255), nullable=False)
+    branch: Mapped[str] = mapped_column(String(32), nullable=False)
+    independence_group: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+    )
+    duplicate_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    relation_suggestion: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="unverified",
+    )
+    relation_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    epistemic_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="raw_candidate",
+    )
+    quality_dimensions_json: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+    quality_explanations_json: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+    limitations_json: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="pending",
+    )
+    human_relation: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    human_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+        onupdate=utcnow,
+    )
+
+    decision: Mapped[DecisionRecord] = relationship(back_populates="evidence_items")
+    review_events: Mapped[list[ReviewEventRecord]] = relationship(
+        back_populates="evidence_item",
+        cascade="all, delete-orphan",
+        order_by="ReviewEventRecord.created_at",
+    )
+
+
+class ReviewEventRecord(Base):
+    """Append-only human evidence review audit event preserving original model suggestions."""
+
+    __tablename__ = "evidence_review_events"
+
+    review_event_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=lambda: generate_id("REV", 8),
+    )
+    evidence_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("evidence_items.evidence_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    decision_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("decisions.decision_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    original_relation_suggestion: Mapped[str] = mapped_column(String(32), nullable=False)
+    previous_review_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    new_review_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    reviewed_relation: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    actor: Mapped[str] = mapped_column(String(128), nullable=False, default="founder")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )
+
+    evidence_item: Mapped[EvidenceRecord] = relationship(back_populates="review_events")
+    decision: Mapped[DecisionRecord] = relationship(back_populates="review_events")
