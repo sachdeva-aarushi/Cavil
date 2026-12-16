@@ -1,26 +1,51 @@
 @import "tailwindcss";
-
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import "../styles/tokens.css";
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+
+  --color-cavil-black: var(--cavil-black);
+  --color-cavil-surface: var(--cavil-surface);
+  --color-cavil-ink: var(--cavil-ink);
+  --color-cavil-white: var(--cavil-white);
+  --color-cavil-paper: var(--cavil-paper);
+  --color-cavil-line: var(--cavil-line);
+  --color-cavil-muted: var(--cavil-muted);
+  --color-cavil-accent: var(--cavil-accent);
+  --color-cavil-accent-hover: var(--cavil-accent-hover);
+
+  --font-sans: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-serif: Georgia, "Times New Roman", Times, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+html {
+  scroll-behavior: smooth;
+  background-color: var(--cavil-black);
+  color: var(--cavil-white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
   }
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--cavil-black);
+  color: var(--cavil-white);
+  font-family: var(--font-sans);
+  text-rendering: optimizeLegibility;
+}
+
+/* Crisp accessible focus-visible outlines */
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--cavil-accent);
+  outline-offset: 2px;
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.025em;
 }

@@ -1,0 +1,43 @@
+/* CAVIL Design System Tokens
+ * Restrained black-and-white editorial system with a single terracotta accent.
+ */
+
+:root {
+  /* Core brand palette */
+  --cavil-black: #0b0b0b;
+  --cavil-surface: #101010;
+  --cavil-ink: #171717;
+  --cavil-white: #ffffff;
+  --cavil-paper: #f5f5f3;
+  --cavil-line: #d7d7d3;
+  --cavil-muted: #777777;
+  --cavil-accent: #c65a32;
+  --cavil-accent-hover: #b34d28;
+
+  /* Dark-surface tokens */
+  --cavil-dark-surface: #141414;
+  --cavil-dark-surface-translucent: rgba(18, 18, 18, 0.78);
+  --cavil-dark-line: rgba(255, 255, 255, 0.14);
+  --cavil-dark-line-strong: rgba(255, 255, 255, 0.24);
+  --cavil-dark-muted: #a1a19c;
+  --cavil-dark-hover: rgba(255, 255, 255, 0.06);
+
+  /* Light-surface hover & border helpers */
+  --cavil-light-hover: rgba(23, 23, 23, 0.04);
+
+  /* Semantic defaults (dark-first for landing/chat shell) */
+  --background: var(--cavil-black);
+  --foreground: var(--cavil-white);
+
+  /* Radii & layout */
+  --cavil-radius-sm: 2px;
+  --cavil-radius-md: 4px;
+  --cavil-radius-lg: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cavil-motion-safe {
+    animation: none !important;
+    transition: none !important;
+  }
+}
