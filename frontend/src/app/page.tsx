@@ -95,7 +95,7 @@ export default function HomePage() {
             </div>
 
             <div className="flex flex-col items-start justify-between gap-8 pb-2 md:flex-row md:items-end">
-              <p className="max-w-xl text-base leading-relaxed text-[var(--cavil-dark-muted)] sm:text-lg">
+              <p className="max-w-xl rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-black)] py-1 pr-3 text-base leading-relaxed text-[var(--cavil-dark-muted)] sm:text-lg">
                 CAVIL investigates consequential product bets by combining
                 internal customer data with adversarial external research,
                 claim-level verification, and human-approved experiments.

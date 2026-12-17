@@ -5,7 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
 ExperimentStatus = Literal["draft", "ready_for_approval", "approved", "rejected"]
 EvidenceStatus = Literal["complete", "incomplete", "conflicting", "insufficient"]
 ApprovalAction = Literal["approve", "reject"]

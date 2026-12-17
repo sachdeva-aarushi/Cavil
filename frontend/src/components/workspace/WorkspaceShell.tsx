@@ -591,19 +591,22 @@ export function WorkspaceShell({
             <span
               role="status"
               aria-live="polite"
-              className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-surface)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--cavil-white)] sm:px-3 sm:text-xs"
+              aria-label={statusPill.label}
+              className="inline-flex max-w-[108px] items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-surface)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--cavil-white)] sm:max-w-none sm:px-3 sm:text-xs"
             >
               <span
                 aria-hidden="true"
                 className={`h-1.5 w-1.5 rounded-full ${getStatusDotClass(statusPill.tone)}`}
               />
-              <span>{statusPill.label}</span>
+              <span className="truncate whitespace-nowrap">{statusPill.label}</span>
             </span>
 
             <button
               type="button"
               onClick={handleNewClick}
-              className="inline-flex items-center gap-1.5 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] sm:px-3.5 sm:py-2"
+              aria-label="Start a new investigation"
+              title="New Investigation"
+              className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] sm:min-w-0 sm:px-3.5 sm:py-2"
             >
               <svg
                 width="13"
@@ -619,7 +622,7 @@ export function WorkspaceShell({
                   strokeLinecap="square"
                 />
               </svg>
-              <span>New Investigation</span>
+              <span className="hidden sm:inline">New Investigation</span>
             </button>
           </div>
         </div>

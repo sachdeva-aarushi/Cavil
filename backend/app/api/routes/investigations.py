@@ -75,7 +75,7 @@ async def get_investigation(
 async def start_research_run(
     investigation_id: str,
     db: DbSession,
-    payload: ResearchRunRequest = Body(default_factory=ResearchRunRequest),
+    payload: Annotated[ResearchRunRequest, Body(default_factory=ResearchRunRequest)],
 ) -> ResearchRunResponse:
     """Launch bounded autonomous supporting & disconfirming research for an investigation."""
     try:

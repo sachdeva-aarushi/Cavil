@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -99,7 +99,7 @@ def _metric_from_json(value: dict | None) -> MetricDefinition | None:
         return None
     try:
         return MetricDefinition.model_validate(value)
-    except Exception:
+    except ValidationError:
         return None
 
 
@@ -108,7 +108,7 @@ def _baseline_from_json(value: dict | None) -> BaselineSpec | None:
         return None
     try:
         return BaselineSpec.model_validate(value)
-    except Exception:
+    except ValidationError:
         return None
 
 
@@ -117,7 +117,7 @@ def _threshold_from_json(value: dict | None) -> SuccessThreshold | None:
         return None
     try:
         return SuccessThreshold.model_validate(value)
-    except Exception:
+    except ValidationError:
         return None
 
 
@@ -242,7 +242,7 @@ def _detect_metric_conflicts(
             continue
         conflicts.append(
             MetricConflict(
-                metric_name=sorted(entry["names"])[0],
+                metric_name=min(entry["names"]),
                 normalized_name=normalized,
                 evidence_ids=sorted(entry["evidence_ids"]),
                 definitions=definitions,
@@ -590,7 +590,7 @@ async def compile_experiment_service(
     hypotheses = await _get_hypothesis_records(db, investigation.investigation_id)
     if not hypotheses:
         raise ExperimentInvestigationNotFoundError(investigation.investigation_id)
-    hypothesis = sorted(hypotheses, key=_priority_key)[0]
+    hypothesis = min(hypotheses, key=_priority_key)
     resolved_run_id = await _resolve_run(
         db,
         decision_id,

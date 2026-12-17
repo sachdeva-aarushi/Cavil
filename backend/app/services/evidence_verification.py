@@ -10,11 +10,14 @@ from app.core.config import settings
 from app.db.models import (
     EvidenceRecord,
     HypothesisRecord,
-    ReviewEventRecord,
     WorkflowEventRecord,
     utcnow,
 )
-from app.services.nli_verifier import NliLoader, _lazy_cross_encoder_loader, verify_nli_pair
+from app.services.nli_verifier import (
+    NliLoader,
+    _lazy_cross_encoder_loader,
+    verify_nli_pair,
+)
 
 
 class VerificationLoadUnavailable(Exception):
@@ -150,7 +153,7 @@ async def verify_evidence_from_run_service(
 
     try:
         model = active_loader(model_id, revision)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - optional local model failures must degrade to unverified.
         reason = (
             f"Local NLI model '{model_id}' is unavailable: {type(exc).__name__}. "
             "Load or inference did not succeed."

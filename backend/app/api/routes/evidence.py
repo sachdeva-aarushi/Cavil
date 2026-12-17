@@ -15,13 +15,13 @@ from app.schemas.evidence import (
 )
 from app.schemas.research import ResearchBranch
 from app.services.brief_intake import BriefNotConfirmedError, DecisionNotFoundError
+from app.services.evidence_verification import verify_evidence_from_run_service
 from app.services.evidence_workspace import (
     EvidenceNotFoundError,
     get_decision_evidence_matrix,
     review_evidence_service,
     sync_evidence_from_run_service,
 )
-from app.services.evidence_verification import verify_evidence_from_run_service
 from app.services.research import ResearchRunNotFoundError
 
 router = APIRouter(tags=["evidence"])

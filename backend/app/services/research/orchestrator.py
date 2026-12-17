@@ -94,8 +94,7 @@ def _deduplicate_and_cap_candidates(
         if existing is not None:
             existing["duplicate_count"] += 1
             duplicates_collapsed += 1
-            if cand.bm25_score > existing["candidate"].bm25_score:
-                existing["candidate"].bm25_score = cand.bm25_score
+            existing["candidate"].bm25_score = max(existing["candidate"].bm25_score, cand.bm25_score)
             continue
 
         entry = {
@@ -417,7 +416,7 @@ async def run_research_service(
             except AdapterError as exc:
                 adapter_errors[adapter] = (exc.code, exc.message)
                 return []
-            except Exception as exc:  # pragma: no cover - defensive guard
+            except Exception as exc:  # noqa: BLE001 - all adapter errors must surface as partial results.
                 adapter_errors[adapter] = (type(exc).__name__, str(exc))
                 return []
 
