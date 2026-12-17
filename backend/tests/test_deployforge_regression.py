@@ -70,7 +70,7 @@ def _valid_deployforge_hypotheses_payload(count: int = 3) -> dict[str, Any]:
                 "why_it_matters": "High rollback frequency drives demand for automated canary rollback.",
                 "supporting_evidence_needed": ["Support tickets citing deployment rollback delays"],
                 "disconfirming_evidence_needed": ["Telemetry showing low rollback frequency"],
-                "falsifier": "Fewer than 15% of active accounts experience failed rollbacks in 60 days.",
+                "falsifier": "Active accounts rarely experience failed rollbacks in internal tickets or telemetry.",
                 "rationale": "Verify core deployment rollback pain before building.",
                 "uncertainty": "Ticket volume may be concentrated in one account.",
                 "risk_assessment": {

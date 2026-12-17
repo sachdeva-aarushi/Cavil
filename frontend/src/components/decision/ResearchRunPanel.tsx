@@ -97,6 +97,29 @@ function getBranchBadgeClasses(branch: ResearchBranch): string {
   return "border-[var(--cavil-ink)] bg-[var(--cavil-paper)] text-[var(--cavil-ink)]";
 }
 
+function formatEvidenceRoleLabel(role: unknown): string | null {
+  switch (role) {
+    case "problem_signal":
+      return "Problem Signal";
+    case "solution_evidence":
+      return "Solution Evidence";
+    case "alternative_or_friction":
+      return "Alternative / Friction";
+    case "general_context":
+      return "Context";
+    default:
+      return null;
+  }
+}
+
+function isGitHubRateLimited(item: AdapterStatusItem): boolean {
+  if (item.error_code === "GITHUB_RATE_LIMITED") return true;
+  return (
+    item.adapter === "github" &&
+    (item.error_code === "HTTP_403" || item.error_code === "HTTP_429")
+  );
+}
+
 export function ResearchRunPanel({
   investigationId,
   hypotheses,
@@ -595,10 +618,17 @@ export function ResearchRunPanel({
                 <p className="mt-2 font-mono text-xs text-[var(--cavil-ink)]">
                   {item.candidates_found} candidates
                 </p>
-                {item.error_message && (
-                  <p className="mt-1 text-[11px] leading-snug text-[var(--cavil-accent)]">
-                    {item.error_message}
+                {isGitHubRateLimited(item) ? (
+                  <p className="mt-1.5 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2 py-1.5 text-[11px] leading-snug text-[var(--cavil-ink)]">
+                    GitHub rate-limited this request; remaining sources were
+                    preserved (partial run).
                   </p>
+                ) : (
+                  item.error_message && (
+                    <p className="mt-1 text-[11px] leading-snug text-[var(--cavil-accent)]">
+                      {item.error_message}
+                    </p>
+                  )
                 )}
               </div>
             ))}
@@ -841,9 +871,20 @@ export function ResearchRunPanel({
                       )}
                     </div>
 
-                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                      raw_candidate (unverified)
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {formatEvidenceRoleLabel(
+                        candidate.metadata?.evidence_role,
+                      ) && (
+                        <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-ink)]">
+                          {formatEvidenceRoleLabel(
+                            candidate.metadata?.evidence_role,
+                          )}
+                        </span>
+                      )}
+                      <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
+                        raw_candidate (unverified)
+                      </span>
+                    </div>
                   </div>
 
                   {/* Source Name + Canonical URL */}

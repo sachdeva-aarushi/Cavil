@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import re
 from collections import Counter
@@ -250,7 +251,7 @@ _GENERIC_NOISE_WORDS: frozenset[str] = frozenset(
         "debt",
     }
 )
-_SHORT_DOMAIN_ACRONYMS: frozenset[str] = frozenset({"ai", "ci", "cd", "ml", "qa", "db", "ui"})
+_SHORT_DOMAIN_ACRONYMS: frozenset[str] = frozenset({"ai", "ci", "cd", "ml", "qa", "db", "ui", "pr"})
 
 
 def extract_domain_tokens(*texts: str | None) -> set[str]:
@@ -301,14 +302,64 @@ def passes_relevance_gate(
     domain_tokens: set[str],
     bm25_score: float,
     *,
-    min_shared_tokens: int = 1,
+    min_shared_tokens: int | None = None,
+    source_type: str | None = None,
 ) -> bool:
     """Deterministic relevance gate rejecting zero-BM25 or domain-irrelevant candidates."""
     if bm25_score <= 0.0:
         return False
     if not domain_tokens:
         return True
-    return compute_domain_relevance(text, domain_tokens) >= min_shared_tokens
+    if min_shared_tokens is None:
+        if source_type in {"github", "hn"}:
+            required = 2 if len(domain_tokens) >= 3 else 1
+        else:
+            required = 1
+    else:
+        required = min_shared_tokens
+    return compute_domain_relevance(text, domain_tokens) >= required
+
+
+_PROBLEM_SIGNAL_RE = re.compile(
+    r"\b(?:pain|bottleneck|delay|delays|manual|toil|conflict|conflicts|complaint|complaints|"
+    r"ticket|tickets|struggle|blocked|blocking|slow|broken|stale|friction|backlog|rework)\b",
+    re.IGNORECASE,
+)
+_SOLUTION_EVIDENCE_RE = re.compile(
+    r"\b(?:automated|remediation|resolved|resolves|reduced|reduces|improved|improves|fixed|"
+    r"benchmark|benchmarks|pilot|case\s+study|effective|mitigated|auto-merge|merge\s+queue)\b",
+    re.IGNORECASE,
+)
+_ALTERNATIVE_OR_FRICTION_RE = re.compile(
+    r"\b(?:alternative|alternatives|competitor|competitors|already\s+built|native\s+support|"
+    r"natively|workaround|workarounds|false\s+positive|false\s+positives|overhead|distrust|"
+    r"limitation|limitations|rejected|noise|adoption\s+friction|does\s+not\s+work|doesn't\s+work|"
+    r"disable|disabled|revert|reverted)\b",
+    re.IGNORECASE,
+)
+
+
+def classify_evidence_role(
+    source_type: str,
+    branch: str,
+    excerpt: str,
+) -> str:
+    """Distinguish problem-existence signals, solution efficacy evidence, and alternatives/friction."""
+    text = excerpt or ""
+    has_alt_or_friction = bool(_ALTERNATIVE_OR_FRICTION_RE.search(text))
+    has_problem = bool(_PROBLEM_SIGNAL_RE.search(text))
+    has_solution = bool(_SOLUTION_EVIDENCE_RE.search(text))
+
+    if branch == "disconfirming" or has_alt_or_friction:
+        if has_alt_or_friction or source_type in {"official_docs", "research", "github", "hn"}:
+            return "alternative_or_friction"
+    if has_problem and not has_solution:
+        return "problem_signal"
+    if has_solution:
+        return "solution_evidence"
+    if has_problem:
+        return "problem_signal"
+    return "general_context"
 
 
 def compute_bm25_scores(
@@ -412,6 +463,8 @@ async def _default_http_get(
             payload = {}
         if not isinstance(payload, dict):
             payload = {}
+        if response.status_code == 403 and response.headers.get("X-RateLimit-Remaining") == "0":
+            payload = {**payload, "_rate_limit_remaining": "0"}
         return response.status_code, payload
 
 
@@ -435,6 +488,17 @@ async def _get_with_retries(
             status_code, payload = await requester(url, params, headers, timeout_seconds)
             if 200 <= status_code < 300:
                 return payload
+            if adapter == "github" and status_code == 403:
+                payload_text = json.dumps(payload).lower()
+                if str(payload.get("_rate_limit_remaining", "")) == "0" or "rate limit" in payload_text:
+                    raise AdapterError(
+                        adapter="github",
+                        code="GITHUB_RATE_LIMITED",
+                        message=(
+                            "GitHub API rate limit reached (HTTP 403). "
+                            "Configure optional GITHUB_TOKEN or retry later; continuing with remaining sources."
+                        ),
+                    )
             if status_code in {403, 429}:
                 last_code = f"HTTP_{status_code}"
                 last_message = f"{adapter} returned HTTP {status_code} (rate limited or forbidden)."
@@ -530,6 +594,7 @@ async def retrieve_internal_csv_candidates(
                     "column_mapping": source.column_mapping_json or {},
                     "segment": row.segment,
                     "occurred_at": row.occurred_at.isoformat() if row.occurred_at else None,
+                    "evidence_role": classify_evidence_role("internal_csv", branch, doc),
                 },
             )
         )
@@ -580,13 +645,14 @@ async def retrieve_ingested_url_candidates(
     for score, doc, passage, source in scored[:limit]:
         canon_url = _safe_canonical_url(source.canonical_url or source.submitted_url)
         host = urlsplit(canon_url).hostname if canon_url else None
+        mapped_type = _map_public_source_type(source.source_type)
         candidates.append(
             RawCandidate(
                 hypothesis_id=hypothesis_id,
                 plan_id=plan_id,
                 branch=branch,
                 source_id=source.source_id,
-                source_type=_map_public_source_type(source.source_type),
+                source_type=mapped_type,
                 source_name=source.name or source.page_title or "Ingested Public URL",
                 canonical_url=canon_url,
                 locator=passage.locator,
@@ -600,6 +666,7 @@ async def retrieve_ingested_url_candidates(
                     "heading": passage.heading,
                     "page_title": source.page_title,
                     "original_source_type": source.source_type,
+                    "evidence_role": classify_evidence_role(mapped_type, branch, doc),
                 },
             )
         )
@@ -640,7 +707,7 @@ async def retrieve_github_candidates(
 
     params: dict[str, Any] = {
         "q": query_text,
-        "per_page": min(max(limit, 1), 10),
+        "per_page": min(max(limit * 2, 6), 15),
         "sort": "relevance",
     }
     payload = await _get_with_retries(
@@ -674,7 +741,7 @@ async def retrieve_github_candidates(
     now = utcnow()
     candidates: list[RawCandidate] = []
     for score, excerpt, item in zip(scores, raw_docs, valid_items, strict=True):
-        if not passes_relevance_gate(excerpt, effective_tokens, score):
+        if not passes_relevance_gate(excerpt, effective_tokens, score, source_type="github"):
             continue
         owner_repo = _extract_github_repo(item)
         issue_num = item.get("number") or item.get("id") or "0"
@@ -700,6 +767,7 @@ async def retrieve_github_candidates(
                     "state": item.get("state"),
                     "comments": item.get("comments"),
                     "epistemic_caveat": "Public GitHub issue/discussion; reflects self-selected developer reports.",
+                    "evidence_role": classify_evidence_role("github", branch, excerpt),
                 },
             )
         )
@@ -723,7 +791,7 @@ async def retrieve_hn_candidates(
     headers: dict[str, str] = {"User-Agent": settings.USER_AGENT}
     params: dict[str, Any] = {
         "query": query_text,
-        "hitsPerPage": min(max(limit, 1), 10),
+        "hitsPerPage": min(max(limit * 2, 6), 15),
     }
     payload = await _get_with_retries(
         adapter="hn",
@@ -759,7 +827,7 @@ async def retrieve_hn_candidates(
     now = utcnow()
     candidates: list[RawCandidate] = []
     for score, excerpt, hit in zip(scores, raw_docs, valid_hits, strict=True):
-        if not passes_relevance_gate(excerpt, effective_tokens, score):
+        if not passes_relevance_gate(excerpt, effective_tokens, score, source_type="hn"):
             continue
         object_id = str(hit.get("objectID") or "0")
         raw_url = hit.get("url") or hit.get("story_url") or f"https://news.ycombinator.com/item?id={object_id}"
@@ -786,6 +854,7 @@ async def retrieve_hn_candidates(
                     "points": hit.get("points"),
                     "num_comments": hit.get("num_comments"),
                     "author": hit.get("author"),
+                    "evidence_role": classify_evidence_role("hn", branch, excerpt),
                 },
             )
         )

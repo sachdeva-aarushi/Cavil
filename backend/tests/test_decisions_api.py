@@ -381,7 +381,7 @@ async def test_confirmation_gate_and_inline_patch_resets_confirmation(
                     "why_it_matters": "Without recurring pain, remediation automation will not be adopted.",
                     "supporting_evidence_needed": ["Support tickets mentioning manual incident triage"],
                     "disconfirming_evidence_needed": ["Usage logs showing low incident volume"],
-                    "falsifier": "Fewer than 15% of active accounts report triage delays.",
+                    "falsifier": "Active accounts rarely report triage delays in support tickets.",
                     "rationale": "Establishes problem frequency in the target cohort.",
                     "uncertainty": "Internal ticket volume has not been segmented yet.",
                     "risk_assessment": {
@@ -395,7 +395,7 @@ async def test_confirmation_gate_and_inline_patch_resets_confirmation(
                     "why_it_matters": "Safety regressions would block production trust.",
                     "supporting_evidence_needed": ["Pilot MTTR telemetry before and after remediation"],
                     "disconfirming_evidence_needed": ["Incident postmortems showing failed automated actions"],
-                    "falsifier": "Pilot accounts experience >5% rollback rate or no MTTR gain.",
+                    "falsifier": "Pilot accounts experience frequent rollbacks or no MTTR improvement.",
                     "rationale": "Connects the feature directly to the desired outcome.",
                     "uncertainty": "Baseline MTTR variance across accounts is unknown.",
                     "risk_assessment": {

@@ -285,7 +285,7 @@ export function HypothesisBoard({
 
   const scopeNote =
     investigation.scope_note?.trim() ||
-    "Hypotheses are falsifiable assumptions, not facts.";
+    "Hypotheses are falsifiable business assumptions to investigate—not established facts or experiment success thresholds.";
 
   return (
     <section

@@ -46,6 +46,7 @@ from app.services.research.adapters import (
     HttpGetFn,
     RawCandidate,
     build_domain_context_tokens,
+    classify_evidence_role,
     passes_relevance_gate,
     retrieve_github_candidates,
     retrieve_hn_candidates,
@@ -56,10 +57,10 @@ from app.services.research.planner import plan_research_queries
 
 CONCURRENCY_LIMIT = 4
 _SOURCE_TYPE_PRIORITY: dict[str, int] = {
-    "official_docs": 2,
-    "research": 2,
-    "internal_csv": 1,
-    "github": 0,
+    "official_docs": 3,
+    "research": 3,
+    "internal_csv": 2,
+    "github": 1,
     "hn": 0,
 }
 
@@ -134,15 +135,32 @@ def _deduplicate_and_cap_candidates(
         )
         selected: list[dict[str, Any]] = []
         seen_source_types: set[str] = set()
-        remaining: list[dict[str, Any]] = []
+        seen_groups: set[tuple[str, str]] = set()
+        after_type_pass: list[dict[str, Any]] = []
         for entry in entries:
             stype = entry["candidate"].source_type
-            if stype not in seen_source_types and len(selected) < max_sources_per_hypothesis:
+            group_key = (stype, entry["candidate"].independence_group)
+            if (
+                stype not in seen_source_types
+                and group_key not in seen_groups
+                and len(selected) < max_sources_per_hypothesis
+            ):
                 seen_source_types.add(stype)
+                seen_groups.add(group_key)
                 selected.append(entry)
             else:
-                remaining.append(entry)
-        for entry in remaining:
+                after_type_pass.append(entry)
+
+        after_group_pass: list[dict[str, Any]] = []
+        for entry in after_type_pass:
+            group_key = (entry["candidate"].source_type, entry["candidate"].independence_group)
+            if group_key not in seen_groups and len(selected) < max_sources_per_hypothesis:
+                seen_groups.add(group_key)
+                selected.append(entry)
+            else:
+                after_group_pass.append(entry)
+
+        for entry in after_group_pass:
             if len(selected) >= max_sources_per_hypothesis:
                 break
             selected.append(entry)
@@ -551,6 +569,7 @@ async def run_research_service(
             cand.excerpt,
             domain_tokens_by_hyp.get(cand.hypothesis_id, set()),
             cand.bm25_score,
+            source_type=cand.source_type,
         )
     ]
     kept_entries, duplicates_collapsed = _deduplicate_and_cap_candidates(
@@ -559,6 +578,11 @@ async def run_research_service(
     )
 
     for cand, content_hash, dup_count in kept_entries:
+        metadata_payload = dict(cand.metadata or {})
+        metadata_payload.setdefault(
+            "evidence_role",
+            classify_evidence_role(cand.source_type, cand.branch, cand.excerpt),
+        )
         db.add(
             EvidenceCandidateRecord(
                 candidate_id=generate_id("EVC", 6),
@@ -581,7 +605,7 @@ async def run_research_service(
                 is_synthetic=cand.is_synthetic,
                 published_at=cand.published_at,
                 captured_at=cand.captured_at,
-                metadata_json=cand.metadata,
+                metadata_json=metadata_payload,
                 epistemic_status="raw_candidate",
                 created_at=utcnow(),
             )

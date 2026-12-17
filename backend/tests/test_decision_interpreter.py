@@ -97,7 +97,7 @@ def _valid_llm_hypotheses_json(count: int = 4) -> str:
                 "why_it_matters": f"Matters {idx}: Core determinant of feature adoption.",
                 "supporting_evidence_needed": [f"Internal ticket cluster {idx}"],
                 "disconfirming_evidence_needed": [f"Counter-evidence log {idx}"],
-                "falsifier": f"Falsifier {idx}: Fewer than 10% of pilot teams engage with suggestions.",
+                "falsifier": f"Falsifier {idx}: Pilot teams rarely engage with suggestions or see no bottleneck relief.",
                 "rationale": f"Rationale {idx}: Isolates a falsifiable assumption.",
                 "uncertainty": f"Uncertainty {idx}: Sample coverage is not yet verified.",
                 "risk_assessment": {
