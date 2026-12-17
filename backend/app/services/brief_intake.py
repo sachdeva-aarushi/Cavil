@@ -151,6 +151,16 @@ _LABEL_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+_COMPANY_CONTEXT_HINT_RE = re.compile(
+    r"\b(?:b2b\s+saas|saas\s+(?:startup|company|platform)|"
+    r"(?:pre-?seed|seed|series\s+[a-e]|early|growth)[- ]stage(?:\s+(?:startup|company|team|b2b|saas))?|"
+    r"bootstrapped(?:\s+(?:startup|company|saas|team))?|"
+    r"\d+\s*[- ]?(?:person|people|employees?|staff|headcount|engineers?)\b|"
+    r"(?:team|company|startup|org|organization)\s+of\s+\d+|"
+    r"startup\s+with\s+\d+)\b",
+    re.IGNORECASE,
+)
+
 _OUTCOME_VERBS = (
     r"reduce|cut|decrease|lower|improve|increase|boost|grow|accelerate|"
     r"save|shorten|eliminate|retain|convert|drive|achieve|raise|lift|prevent"
@@ -433,18 +443,16 @@ def _extract_natural_cues(
             if ctx:
                 found["company_context"] = ctx
                 break
-        if re.search(
-            r"\b(?:b2b\s+saas|saas\s+(?:startup|company|platform)|seed-stage|series\s+[a-c]|early-stage\s+(?:startup|b2b|saas)|startup\s+with\s+\d+)\b",
-            sentence,
-            re.IGNORECASE,
-        ) and not re.match(r"^(?:should\s+we|build|launch|roll\s+out)\b", sentence, re.IGNORECASE):
+        if _COMPANY_CONTEXT_HINT_RE.search(sentence) and not re.match(
+            r"^(?:should\s+we|build|launch|roll\s+out)\b", sentence, re.IGNORECASE
+        ):
             found["company_context"] = sentence.rstrip(".")
             break
 
     # 3. Target segment cues
     segment_patterns = (
-        r"\btarget(?:ing|ed\s+at|\s+segment(?:\s+is|:)?|\s+audience(?:\s+is|:)?|\s+customers?(?:\s+are|:)?)\s+([^.;?!\n]{3,90})",
-        r"\baimed\s+at\s+([^.;?!\n]{3,90})",
+        r"\btarget(?:ing|ed\s+at|\s+segment(?:\s+is|:)?|\s+audience(?:\s+is|:)?|\s+customers?(?:\s+are|:)?)\s+([^.;?!\n]{3,90}?)(?=\s+(?:to|in order to|so that|with|within|because|without|compared)\b|[.;?!\n]|$)",
+        r"\baimed\s+at\s+([^.;?!\n]{3,90}?)(?=\s+(?:to|in order to|so that|with|within|because|without|compared)\b|[.;?!\n]|$)",
         r"\bexpand(?:ing)?\s+(?:our\s+[^.;?!\n]{2,50}\s+)?into\s+([^.;?!\n]{3,90}?)(?=\s+(?:to|in order to|so that|with|within)\b|[.;?!\n]|$)",
         r"\bfor\s+(?!\d+\s+(?:days?|weeks?|months?|years?)\b)(?!example\b)(?!now\b)(?!the\s+mvp\b)((?:mid-market|enterprise|smb|small[- ]business|early-stage|growth-stage|b2b|saas|devops|platform|security|compliance[- ]conscious|security[- ]conscious|regulated|engineering|product|finance|healthcare|developer|cloud|ops|sre|support|data|sales|marketing|it)\b[^.;?!\n]{2,80}?)(?=\s+(?:to|in order to|so that|with|within|because|without|compared)\b|[.;?!\n]|$)",
         r"\bfor\s+([^.;?!\n]{3,55}?\b(?:teams?|buyers?|customers?|accounts?|orgs?|organizations?|companies|startups?|developers?|engineers?|admins?|founders?)\b[^.;?!\n]{0,25}?)(?=\s+(?:to|in order to|so that|with|within|because|without|compared)\b|[.;?!\n]|$)",
@@ -671,12 +679,11 @@ def extract_followup_updates(
     updates: dict[BriefFieldKey, str] = {}
     inferred_type: DecisionType | None = None
 
-    # 1. Check explicit labels first (also handles multiple inline labels even if target_field was selected)
+    # 1. Explicit target_field routing (unless 2+ distinct fields were explicitly labeled)
     labeled_raw, _ = _extract_labeled_fields(content)
-    if target_field is not None and not (
-        len(labeled_raw) > 1 or (len(labeled_raw) == 1 and target_field not in labeled_raw)
-    ):
-        raw_val = labeled_raw.get(target_field, content)
+    distinct_labeled_fields = {k for k in labeled_raw if k != "decision_type"}
+    if target_field is not None and len(distinct_labeled_fields) < 2:
+        raw_val = labeled_raw[target_field] if target_field in labeled_raw else content
         if _is_negative_reply_for_field(raw_val, target_field):
             updates[target_field] = NONE_PROVIDED_TEXT
         else:
@@ -702,6 +709,8 @@ def extract_followup_updates(
                         remaining.remove(fk)
                     assigned = True
             if not assigned and remaining:
+                if "company_context" in part_nl or _COMPANY_CONTEXT_HINT_RE.search(part):
+                    continue
                 next_field = remaining.pop(0)
                 if _is_negative_reply_for_field(part, next_field):
                     updates[next_field] = NONE_PROVIDED_TEXT

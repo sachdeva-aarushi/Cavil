@@ -70,6 +70,247 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
+_GENERIC_NOISE_WORDS: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "into",
+        "will",
+        "are",
+        "was",
+        "were",
+        "not",
+        "but",
+        "can",
+        "could",
+        "would",
+        "should",
+        "more",
+        "than",
+        "when",
+        "what",
+        "which",
+        "where",
+        "who",
+        "how",
+        "about",
+        "all",
+        "any",
+        "our",
+        "your",
+        "their",
+        "they",
+        "them",
+        "have",
+        "has",
+        "had",
+        "been",
+        "being",
+        "its",
+        "per",
+        "via",
+        "over",
+        "under",
+        "within",
+        "without",
+        "while",
+        "also",
+        "only",
+        "just",
+        "even",
+        "most",
+        "some",
+        "such",
+        "each",
+        "every",
+        "both",
+        "few",
+        "many",
+        "much",
+        "other",
+        "same",
+        "too",
+        "very",
+        # Explicit generic noise words from relevance gate spec
+        "build",
+        "team",
+        "teams",
+        "users",
+        "user",
+        "risk",
+        "risks",
+        "feature",
+        "features",
+        "rollout",
+        "company",
+        "companies",
+        "data",
+        "issue",
+        "issues",
+        "system",
+        "systems",
+        "tool",
+        "tools",
+        "app",
+        "apps",
+        "new",
+        "use",
+        "using",
+        "used",
+        "help",
+        "make",
+        "work",
+        "working",
+        "time",
+        "need",
+        "want",
+        "customer",
+        "customers",
+        "product",
+        "products",
+        "service",
+        "services",
+        "platform",
+        "startup",
+        "b2b",
+        "saas",
+        "software",
+        "support",
+        "ticket",
+        "tickets",
+        "request",
+        "requests",
+        "evidence",
+        "baseline",
+        "metric",
+        "metrics",
+        "target",
+        "segment",
+        "outcome",
+        "decision",
+        "hypothesis",
+        "false",
+        "true",
+        "high",
+        "low",
+        "medium",
+        "early",
+        "stage",
+        "mid",
+        "market",
+        "small",
+        "large",
+        "less",
+        "reduce",
+        "increase",
+        "improve",
+        "faster",
+        "better",
+        "manual",
+        "automated",
+        "auto",
+        "ability",
+        "workflow",
+        "workflows",
+        "process",
+        "error",
+        "errors",
+        "failure",
+        "failures",
+        "rate",
+        "rates",
+        "level",
+        "change",
+        "changes",
+        "current",
+        "existing",
+        "based",
+        "show",
+        "showing",
+        "review",
+        "window",
+        "pilot",
+        "able",
+        "lack",
+        "missing",
+        "none",
+        "provided",
+        "unknown",
+        "check",
+        "test",
+        "testing",
+        "run",
+        "running",
+        "technical",
+        "debt",
+    }
+)
+_SHORT_DOMAIN_ACRONYMS: frozenset[str] = frozenset({"ai", "ci", "cd", "ml", "qa", "db", "ui"})
+
+
+def extract_domain_tokens(*texts: str | None) -> set[str]:
+    """Build a domain-context token set excluding generic noise words."""
+    tokens: set[str] = set()
+    for text in texts:
+        if not text:
+            continue
+        for tok in _tokenize(text):
+            if tok in _GENERIC_NOISE_WORDS or tok.isdigit():
+                continue
+            if len(tok) < 3 and tok not in _SHORT_DOMAIN_ACRONYMS:
+                continue
+            tokens.add(tok)
+    return tokens
+
+
+def build_domain_context_tokens(
+    *,
+    title: str | None = None,
+    proposed_decision: str | None = None,
+    company_context: str | None = None,
+    target_segment: str | None = None,
+    statement: str | None = None,
+    falsifier: str | None = None,
+) -> set[str]:
+    """Build domain-context tokens from decision brief fields and target hypothesis."""
+    return extract_domain_tokens(
+        title,
+        proposed_decision,
+        company_context,
+        target_segment,
+        statement,
+        falsifier,
+    )
+
+
+def compute_domain_relevance(text: str, domain_tokens: set[str]) -> int:
+    """Count distinct meaningful domain tokens shared between candidate text and context."""
+    if not text or not domain_tokens:
+        return 0
+    cand_tokens = extract_domain_tokens(text)
+    return len(cand_tokens & domain_tokens)
+
+
+def passes_relevance_gate(
+    text: str,
+    domain_tokens: set[str],
+    bm25_score: float,
+    *,
+    min_shared_tokens: int = 1,
+) -> bool:
+    """Deterministic relevance gate rejecting zero-BM25 or domain-irrelevant candidates."""
+    if bm25_score <= 0.0:
+        return False
+    if not domain_tokens:
+        return True
+    return compute_domain_relevance(text, domain_tokens) >= min_shared_tokens
+
+
 def compute_bm25_scores(
     query: str,
     documents: list[str],
@@ -387,6 +628,7 @@ async def retrieve_github_candidates(
     limit: int,
     timeout_seconds: float,
     http_get: HttpGetFn | None = None,
+    domain_tokens: set[str] | None = None,
 ) -> list[RawCandidate]:
     """Search GitHub issues/discussions via REST API with bounded retries."""
     headers: dict[str, str] = {
@@ -428,9 +670,12 @@ async def retrieve_github_candidates(
         valid_items.append(item)
 
     scores = compute_bm25_scores(query_text, raw_docs)
+    effective_tokens = domain_tokens if domain_tokens is not None else extract_domain_tokens(query_text)
     now = utcnow()
     candidates: list[RawCandidate] = []
     for score, excerpt, item in zip(scores, raw_docs, valid_items, strict=True):
+        if not passes_relevance_gate(excerpt, effective_tokens, score):
+            continue
         owner_repo = _extract_github_repo(item)
         issue_num = item.get("number") or item.get("id") or "0"
         canon_url = _safe_canonical_url(str(item.get("html_url") or ""))
@@ -472,6 +717,7 @@ async def retrieve_hn_candidates(
     limit: int,
     timeout_seconds: float,
     http_get: HttpGetFn | None = None,
+    domain_tokens: set[str] | None = None,
 ) -> list[RawCandidate]:
     """Search Hacker News via Algolia API and label results as qualitative anecdotal context."""
     headers: dict[str, str] = {"User-Agent": settings.USER_AGENT}
@@ -509,9 +755,12 @@ async def retrieve_hn_candidates(
         valid_hits.append(hit)
 
     scores = compute_bm25_scores(query_text, raw_docs)
+    effective_tokens = domain_tokens if domain_tokens is not None else extract_domain_tokens(query_text)
     now = utcnow()
     candidates: list[RawCandidate] = []
     for score, excerpt, hit in zip(scores, raw_docs, valid_hits, strict=True):
+        if not passes_relevance_gate(excerpt, effective_tokens, score):
+            continue
         object_id = str(hit.get("objectID") or "0")
         raw_url = hit.get("url") or hit.get("story_url") or f"https://news.ycombinator.com/item?id={object_id}"
         canon_url = _safe_canonical_url(str(raw_url))

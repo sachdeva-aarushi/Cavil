@@ -28,9 +28,10 @@ Rules:
    - one with branch="supporting" (evidence that would support the hypothesis)
    - one with branch="disconfirming" (evidence, counterexamples, failure modes, or competitor parity that would falsify the hypothesis)
 4. The supporting and disconfirming query_text for the same hypothesis MUST be meaningfully distinct.
-5. Each query_text should be concise (4-14 keywords/phrases suitable for BM25, GitHub search, and HN search).
-6. target_adapters must only contain values from the enabled_adapters list provided in the input.
-7. Output valid JSON matching:
+5. Each query_text MUST be a concise 3-6 word domain-specific search query (product/domain noun + hypothesis mechanism or falsifier) suitable for BM25, GitHub search, and HN search.
+6. NEVER copy or concatenate full brief sentences, target_segment descriptions, or proposed_decision prose into query_text.
+7. target_adapters must only contain values from the enabled_adapters list provided in the input.
+8. Output valid JSON matching:
 {
   "query_plans": [
     {
@@ -54,8 +55,8 @@ def _normalize_query_for_compare(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", text.lower())).strip()
 
 
-def _extract_keywords(text: str, max_terms: int = 8) -> list[str]:
-    stop_words = {
+_PLANNER_STOP_WORDS: frozenset[str] = frozenset(
+    {
         "the",
         "and",
         "for",
@@ -71,6 +72,7 @@ def _extract_keywords(text: str, max_terms: int = 8) -> list[str]:
         "them",
         "have",
         "has",
+        "had",
         "are",
         "was",
         "were",
@@ -88,16 +90,116 @@ def _extract_keywords(text: str, max_terms: int = 8) -> list[str]:
         "where",
         "who",
         "how",
+        "about",
+        "all",
+        "any",
+        "our",
+        "your",
+        "its",
         "data",
         "evidence",
         "showing",
         "show",
+        "build",
+        "team",
+        "teams",
+        "users",
+        "user",
+        "customers",
+        "customer",
+        "company",
+        "companies",
+        "feature",
+        "features",
+        "rollout",
+        "decision",
+        "proposed",
+        "target",
+        "segment",
+        "desired",
+        "outcome",
+        "internal",
+        "external",
+        "public",
+        "sources",
+        "source",
+        "support",
+        "tickets",
+        "ticket",
+        "requests",
+        "request",
+        "usage",
+        "workflow",
+        "workflows",
+        "recurring",
+        "metric",
+        "metrics",
+        "baseline",
+        "pilot",
+        "window",
+        "review",
+        "hypothesis",
+        "statement",
+        "falsifier",
+        "needed",
+        "using",
+        "use",
+        "used",
+        "help",
+        "make",
+        "work",
+        "time",
+        "need",
+        "want",
+        "new",
+        "issue",
+        "issues",
+        "system",
+        "systems",
+        "tool",
+        "tools",
+        "app",
+        "apps",
+        "b2b",
+        "saas",
+        "startup",
+        "mid-market",
+        "early-stage",
+        "growth-stage",
+        "high",
+        "low",
+        "medium",
+        "reduce",
+        "increase",
+        "improve",
+        "measurably",
+        "directly",
+        "already",
+        "existing",
+        "accounts",
+        "account",
+        "active",
+        "cohort",
+        "fewer",
+        "less",
+        "over",
+        "across",
+        "rather",
+        "whether",
+        "within",
+        "comparable",
     }
-    tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9_-]{2,}", text.lower())
+)
+
+
+def _extract_keywords(text: str, max_terms: int = 5) -> list[str]:
+    tokens = re.findall(r"[a-zA-Z0-9][a-zA-Z0-9_-]{1,}", text.lower())
     seen: set[str] = set()
     kept: list[str] = []
     for token in tokens:
-        if token in stop_words or token in seen:
+        if token in _PLANNER_STOP_WORDS or token in seen or token.isdigit():
+            continue
+        if len(token) < 3 and token not in {"ai", "ci", "cd", "ml", "qa", "db", "ui"}:
             continue
         seen.add(token)
         kept.append(token)
@@ -148,17 +250,61 @@ def _build_planner_payload(
     }
 
 
+def _normalize_hypothesis_id(raw_id: Any, expected_set: set[str]) -> str | None:
+    """Normalize hypothesis_id variants (e.g. 'H1', '1', 'h-001' -> 'H-001')."""
+    if raw_id is None:
+        return None
+    cleaned = str(raw_id).strip().upper()
+    if cleaned in expected_set:
+        return cleaned
+    match = re.match(r"^(?:H[-_]?)?(\d+)$", cleaned)
+    if match:
+        normalized = f"H-{int(match.group(1)):03d}"
+        if normalized in expected_set:
+            return normalized
+    return None
+
+
+def _parse_planner_json(raw_response: str | dict[str, Any] | list[Any]) -> dict[str, Any]:
+    if isinstance(raw_response, list):
+        return {"query_plans": raw_response}
+    if isinstance(raw_response, dict):
+        if "query_plans" in raw_response:
+            return raw_response
+        for wrapper_key in ("data", "result"):
+            nested = raw_response.get(wrapper_key)
+            if isinstance(nested, dict) and "query_plans" in nested:
+                return {"query_plans": nested["query_plans"]}
+            if isinstance(nested, list):
+                return {"query_plans": nested}
+        return raw_response
+    if isinstance(raw_response, str):
+        text = raw_response.strip()
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+            text = re.sub(r"\s*```$", "", text).strip()
+        parsed = json.loads(text)
+        if isinstance(parsed, list):
+            return {"query_plans": parsed}
+        if isinstance(parsed, dict):
+            for wrapper_key in ("data", "result"):
+                nested = parsed.get(wrapper_key)
+                if isinstance(nested, dict) and "query_plans" in nested:
+                    return {"query_plans": nested["query_plans"]}
+                if isinstance(nested, list):
+                    return {"query_plans": nested}
+            return parsed
+        raise TypeError("Ollama planner response must decode to a JSON object or array.")
+    raise TypeError("Ollama planner response must be a JSON string or dictionary.")
+
+
 def _validate_llm_query_plans(
-    raw_response: str | dict[str, Any],
+    raw_response: str | dict[str, Any] | list[Any],
     hypotheses: list[HypothesisRecord],
     enabled_adapters: list[AdapterName],
 ) -> list[ResearchQueryPlanItem]:
-    if isinstance(raw_response, str):
-        parsed_raw = json.loads(raw_response)
-    elif isinstance(raw_response, dict):
-        parsed_raw = raw_response
-    else:
-        raise TypeError("Ollama planner response must be a JSON string or dictionary.")
+    parsed_raw = _parse_planner_json(raw_response)
 
     envelope = _LLMQueryPlansPayload.model_validate(parsed_raw)
     enabled_set = set(enabled_adapters)
@@ -169,8 +315,8 @@ def _validate_llm_query_plans(
     for raw_item in envelope.query_plans:
         if not isinstance(raw_item, dict):
             raise TypeError("Each query plan item must be an object.")
-        hyp_id = str(raw_item.get("hypothesis_id") or "").strip()
-        if hyp_id not in expected_set:
+        hyp_id = _normalize_hypothesis_id(raw_item.get("hypothesis_id"), expected_set)
+        if hyp_id is None:
             continue
         branch = str(raw_item.get("branch") or "").strip().lower()
         if branch not in {"supporting", "disconfirming"}:
@@ -224,41 +370,42 @@ def build_deterministic_fallback_query_plans(
     hypotheses: list[HypothesisRecord],
     enabled_adapters: list[AdapterName],
 ) -> list[ResearchQueryPlanItem]:
-    """Generate distinct supporting and disconfirming query plans deterministically."""
+    """Generate concise, domain-specific supporting and disconfirming query plans."""
     plans: list[ResearchQueryPlanItem] = []
-    segment_terms = _extract_keywords(brief.target_segment, max_terms=2)
-    decision_terms = _extract_keywords(brief.proposed_decision, max_terms=3)
+    # Extract 2-3 core domain/product nouns (never concatenate full brief prose)
+    domain_terms = _extract_keywords(
+        f"{brief.title} {brief.proposed_decision}",
+        max_terms=3,
+    )
+    if not domain_terms:
+        domain_terms = _extract_keywords(brief.target_segment, max_terms=2)
 
     for hyp in hypotheses:
         sup_needed = " ".join(hyp.supporting_evidence_needed_json or [])
         dis_needed = " ".join(hyp.disconfirming_evidence_needed_json or [])
-        sup_terms = _extract_keywords(f"{hyp.statement} {sup_needed}", max_terms=6)
-        dis_terms = _extract_keywords(
-            f"{hyp.falsifier} {dis_needed}",
-            max_terms=6,
-        )
+        sup_terms = _extract_keywords(f"{hyp.statement} {sup_needed}", max_terms=4)
+        dis_terms = _extract_keywords(f"{hyp.falsifier} {dis_needed}", max_terms=4)
 
-        sup_query_parts = list(dict.fromkeys([*decision_terms, *segment_terms, *sup_terms]))
+        sup_query_parts = list(dict.fromkeys([*domain_terms[:2], *sup_terms]))[:6]
+        if len(sup_query_parts) < 3:
+            sup_query_parts = list(
+                dict.fromkeys([*sup_query_parts, *domain_terms, "adoption", "demand"])
+            )[:5]
+
         dis_query_parts = list(
-            dict.fromkeys(
-                [
-                    *decision_terms,
-                    *dis_terms,
-                    "failure",
-                    "risk",
-                    "limitation",
-                ]
-            )
-        )
+            dict.fromkeys([*domain_terms[:2], *dis_terms, "failure", "risk"])
+        )[:6]
+        if len(dis_query_parts) < 3:
+            dis_query_parts = list(
+                dict.fromkeys([*dis_query_parts, *domain_terms, "failure", "limitation"])
+            )[:5]
 
-        sup_query = sanitize_untrusted_text(" ".join(sup_query_parts[:10])) or sanitize_untrusted_text(
-            hyp.statement
-        )
-        dis_query = sanitize_untrusted_text(" ".join(dis_query_parts[:10])) or sanitize_untrusted_text(
-            f"{hyp.falsifier} limitation"
-        )
+        sup_query = sanitize_untrusted_text(" ".join(sup_query_parts))
+        dis_query = sanitize_untrusted_text(" ".join(dis_query_parts))
         if _normalize_query_for_compare(sup_query) == _normalize_query_for_compare(dis_query):
-            dis_query = f"{dis_query} counterexample failure"
+            dis_query = sanitize_untrusted_text(
+                " ".join([*dis_query_parts[:4], "failure", "limitation"])
+            )
 
         plans.append(
             ResearchQueryPlanItem(
@@ -287,6 +434,27 @@ def build_deterministic_fallback_query_plans(
     return plans
 
 
+def _build_planner_repair_payload(
+    base_payload: dict[str, Any],
+    hypotheses: list[HypothesisRecord],
+    error_message: str,
+) -> dict[str, Any]:
+    expected_ids = [h.hypothesis_id for h in hypotheses]
+    repair_instruction = (
+        f"Your previous JSON output failed validation: {error_message}. "
+        f"You MUST return valid JSON with a top-level \"query_plans\" array containing BOTH "
+        f"\"supporting\" and \"disconfirming\" entries for EVERY hypothesis_id in {expected_ids}. "
+        "Each query_text must be a concise 3-6 word domain-specific search query, and the "
+        "supporting and disconfirming query_text for each hypothesis must be distinct."
+    )
+    repair_payload = dict(base_payload)
+    repair_payload["messages"] = [
+        *base_payload["messages"],
+        {"role": "user", "content": repair_instruction},
+    ]
+    return repair_payload
+
+
 async def plan_research_queries(
     brief: NormalizedBrief,
     hypotheses: list[HypothesisRecord],
@@ -299,6 +467,7 @@ async def plan_research_queries(
 
     client_fn = ollama_client or call_ollama_chat
     payload = _build_planner_payload(brief, hypotheses, enabled_adapters)
+    reason: str
 
     try:
         raw_response = await client_fn(payload)
@@ -306,8 +475,20 @@ async def plan_research_queries(
         return plans, settings.OLLAMA_CHAT_MODEL, False, None
     except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as exc:
         reason = f"Ollama unavailable or timed out ({type(exc).__name__}): {exc}"
-    except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as exc:
-        reason = f"Ollama planner output failed validation: {exc}"
+    except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as first_exc:
+        # One controlled retry if Qwen3 returns malformed JSON or omits a hypothesis/branch
+        repair_payload = _build_planner_repair_payload(payload, hypotheses, str(first_exc))
+        try:
+            retry_response = await client_fn(repair_payload)
+            plans = _validate_llm_query_plans(retry_response, hypotheses, enabled_adapters)
+            return plans, settings.OLLAMA_CHAT_MODEL, False, None
+        except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as retry_exc:
+            reason = f"Ollama unavailable or timed out on retry ({type(retry_exc).__name__}): {retry_exc}"
+        except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as retry_exc:
+            reason = (
+                f"Ollama planner output failed validation after retry: "
+                f"initial=({first_exc}); retry=({retry_exc})"
+            )
 
     fallback_plans = build_deterministic_fallback_query_plans(
         brief,

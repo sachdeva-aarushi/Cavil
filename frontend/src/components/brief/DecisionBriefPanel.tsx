@@ -463,6 +463,8 @@ export function DecisionBriefPanel({
                         {onFocusMissingField && (
                           <button
                             type="button"
+                            data-field-id={fieldDef.key}
+                            aria-label={`Answer ${fieldDef.label} in chat`}
                             onClick={() => onFocusMissingField(fieldDef.key)}
                             className="inline-flex items-center gap-1 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2.5 py-1 text-[11px] font-medium text-[var(--cavil-ink)] transition-colors hover:bg-[var(--cavil-light-hover)]"
                           >

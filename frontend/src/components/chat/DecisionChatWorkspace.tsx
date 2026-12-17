@@ -223,6 +223,7 @@ export function DecisionChatWorkspace({
       setDetailError(null);
       setBriefActionError(null);
       setGateResult(null);
+      setTargetField(null);
       setInvestigation(null);
       setInvestigationError(null);
       setResearchRun(null);
@@ -413,13 +414,15 @@ export function DecisionChatWorkspace({
   };
 
   const submitReplyMessage = async () => {
-    if (!detail) return;
+    if (!detail || isSendingReply) return;
     const trimmed = replyInput.trim();
     if (!trimmed) {
       setReplyValidationError("Enter a response or update before sending.");
       replyInputRef.current?.focus();
       return;
     }
+
+    const activeTargetField = targetField;
 
     setReplyValidationError(null);
     setSendError(null);
@@ -430,7 +433,7 @@ export function DecisionChatWorkspace({
     try {
       const updated = await sendDecisionMessage(detail.decision_id, {
         content: trimmed,
-        target_field: targetField,
+        target_field: activeTargetField,
       });
       setDetail(updated);
       setReplyInput("");
@@ -619,6 +622,7 @@ export function DecisionChatWorkspace({
 
   const handleFocusMissingField = (field: BriefFieldKey) => {
     setTargetField(field);
+    setReplyValidationError(null);
     setMobileTab("chat");
     setTimeout(() => {
       replyInputRef.current?.focus();
@@ -1087,8 +1091,11 @@ export function DecisionChatWorkspace({
                           <button
                             key={item.field}
                             type="button"
+                            data-field-id={item.field}
+                            aria-pressed={isSelected}
                             onClick={() => {
                               setTargetField(isSelected ? null : item.field);
+                              setReplyValidationError(null);
                               replyInputRef.current?.focus();
                             }}
                             className={`rounded-[var(--cavil-radius-sm)] border px-2.5 py-1 text-xs transition-colors ${
@@ -1102,6 +1109,36 @@ export function DecisionChatWorkspace({
                         );
                       })}
                     </div>
+                  </div>
+                )}
+
+                {targetField && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="active-target-field-indicator"
+                    data-target-field={targetField}
+                    className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-black)] px-3 py-2 text-xs text-[var(--cavil-white)]"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-[var(--cavil-white)]">
+                        Answering: {formatFieldLabel(targetField)}
+                      </span>
+                      <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--cavil-dark-muted)]">
+                        [{targetField}]
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetField(null);
+                        replyInputRef.current?.focus();
+                      }}
+                      aria-label={`Clear target field ${formatFieldLabel(targetField)}`}
+                      className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-dark-hover)]"
+                    >
+                      Clear
+                    </button>
                   </div>
                 )}
 

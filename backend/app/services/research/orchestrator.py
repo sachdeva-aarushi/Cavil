@@ -45,6 +45,8 @@ from app.services.research.adapters import (
     AdapterError,
     HttpGetFn,
     RawCandidate,
+    build_domain_context_tokens,
+    passes_relevance_gate,
     retrieve_github_candidates,
     retrieve_hn_candidates,
     retrieve_ingested_url_candidates,
@@ -53,6 +55,13 @@ from app.services.research.adapters import (
 from app.services.research.planner import plan_research_queries
 
 CONCURRENCY_LIMIT = 4
+_SOURCE_TYPE_PRIORITY: dict[str, int] = {
+    "official_docs": 2,
+    "research": 2,
+    "internal_csv": 1,
+    "github": 0,
+    "hn": 0,
+}
 
 
 class ResearchRunNotFoundError(Exception):
@@ -116,8 +125,35 @@ def _deduplicate_and_cap_candidates(
     final_entries: list[tuple[RawCandidate, str, int]] = []
     for hyp_id in sorted(grouped.keys()):
         entries = grouped[hyp_id]
-        entries.sort(key=lambda e: e["candidate"].bm25_score, reverse=True)
-        for entry in entries[:max_sources_per_hypothesis]:
+        entries.sort(
+            key=lambda e: (
+                _SOURCE_TYPE_PRIORITY.get(e["candidate"].source_type, 0),
+                e["candidate"].bm25_score,
+            ),
+            reverse=True,
+        )
+        selected: list[dict[str, Any]] = []
+        seen_source_types: set[str] = set()
+        remaining: list[dict[str, Any]] = []
+        for entry in entries:
+            stype = entry["candidate"].source_type
+            if stype not in seen_source_types and len(selected) < max_sources_per_hypothesis:
+                seen_source_types.add(stype)
+                selected.append(entry)
+            else:
+                remaining.append(entry)
+        for entry in remaining:
+            if len(selected) >= max_sources_per_hypothesis:
+                break
+            selected.append(entry)
+        selected.sort(
+            key=lambda e: (
+                _SOURCE_TYPE_PRIORITY.get(e["candidate"].source_type, 0),
+                e["candidate"].bm25_score,
+            ),
+            reverse=True,
+        )
+        for entry in selected:
             final_entries.append(
                 (entry["candidate"], entry["content_hash"], entry["duplicate_count"])
             )
@@ -348,6 +384,17 @@ async def run_research_service(
     )
 
     # Stage S3: Bounded Parallel Retrieval
+    domain_tokens_by_hyp: dict[str, set[str]] = {
+        hyp.hypothesis_id: build_domain_context_tokens(
+            title=brief.title,
+            proposed_decision=brief.proposed_decision,
+            company_context=brief.company_context,
+            target_segment=brief.target_segment,
+            statement=hyp.statement,
+            falsifier=hyp.falsifier,
+        )
+        for hyp in hypotheses
+    }
     run.current_stage = "S3_parallel_retrieval"
     semaphore = asyncio.Semaphore(CONCURRENCY_LIMIT)
     db_lock = asyncio.Lock()
@@ -402,6 +449,7 @@ async def run_research_service(
                         limit=budget.max_sources_per_hypothesis,
                         timeout_seconds=float(budget.request_timeout_seconds),
                         http_get=github_http_get,
+                        domain_tokens=domain_tokens_by_hyp.get(plan_rec.hypothesis_id),
                     )
                 else:
                     results = await retrieve_hn_candidates(
@@ -412,6 +460,7 @@ async def run_research_service(
                         limit=budget.max_sources_per_hypothesis,
                         timeout_seconds=float(budget.request_timeout_seconds),
                         http_get=hn_http_get,
+                        domain_tokens=domain_tokens_by_hyp.get(plan_rec.hypothesis_id),
                     )
             except AdapterError as exc:
                 adapter_errors[adapter] = (exc.code, exc.message)
@@ -492,10 +541,20 @@ async def run_research_service(
         )
     )
 
-    # Stage S4: Evidence Normalizer & Deduplication
+    # Stage S4: Evidence Normalizer & Deduplication (with relevance gate enforcement)
     run.current_stage = "S4_evidence_normalizer"
+    gated_candidates = [
+        cand
+        for cand in raw_candidates
+        if cand.source_type not in {"github", "hn"}
+        or passes_relevance_gate(
+            cand.excerpt,
+            domain_tokens_by_hyp.get(cand.hypothesis_id, set()),
+            cand.bm25_score,
+        )
+    ]
     kept_entries, duplicates_collapsed = _deduplicate_and_cap_candidates(
-        raw_candidates,
+        gated_candidates,
         budget.max_sources_per_hypothesis,
     )
 
