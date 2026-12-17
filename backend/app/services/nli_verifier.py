@@ -81,9 +81,7 @@ def _softmax(values: Sequence[float]) -> list[float]:
 def _to_score_row(output: Any, index: int) -> list[float] | None:
     try:
         ndim = getattr(output, "ndim", None)
-        if ndim is not None and ndim == 2:
-            row = output[index]
-        elif isinstance(output, (list, tuple)) and output and isinstance(output[0], (list, tuple)):
+        if ndim is not None and ndim == 2 or isinstance(output, (list, tuple)) and output and isinstance(output[0], (list, tuple)):
             row = output[index]
         else:
             row = output
@@ -96,7 +94,7 @@ def _to_score_row(output: Any, index: int) -> list[float] | None:
         if not row or not all(isinstance(value, (int, float)) for value in row):
             return None
         return [float(value) for value in row]
-    except Exception:
+    except (AttributeError, IndexError, TypeError, ValueError, OverflowError):
         return None
 
 
@@ -122,7 +120,7 @@ def verify_nli_pair(
 
     try:
         output = model.predict([[passage, hypothesis]])
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - model/runtime failures become explicit unverified results.
         return {
             "status": "failed",
             "model_id": model_id,

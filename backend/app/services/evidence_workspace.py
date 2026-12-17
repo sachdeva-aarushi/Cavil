@@ -22,9 +22,9 @@ from app.db.models import (
     utcnow,
 )
 from app.schemas.evidence import (
+    EVIDENCE_WORKSPACE_SCOPE_NOTE,
     ContradictionGroup,
     DedupMetadata,
-    EVIDENCE_WORKSPACE_SCOPE_NOTE,
     EvidenceItem,
     EvidenceMatrixResponse,
     EvidenceRelation,

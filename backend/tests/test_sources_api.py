@@ -4,12 +4,10 @@ import json
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
+import app.api.routes.sources as source_routes
 import httpx
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-
 from app.core.config import settings
 from app.db.models import Base
 from app.db.session import get_db
@@ -21,6 +19,8 @@ from app.services.source_ingestion import (
     retry_url_source_service,
 )
 from app.services.url_safety import SsrfBlockedError
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
@@ -455,3 +455,156 @@ async def test_url_ingestion_canonicalizes_strips_scripts_and_retries_failures(
     assert del_resp.status_code == 204
     after_del = await client.get(f"/api/sources/{failed_source.source_id}")
     assert after_del.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_url_timeout_and_unsupported_content_type_persist_failure_state(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Fetch timeouts and unsafe response types remain explicit source failures."""
+    decision_id = await _create_decision(client, confirm=True)
+    transport_holder: dict[str, httpx.AsyncBaseTransport] = {}
+    original_ingest = source_routes.ingest_url_for_decision_service
+
+    async def ingest_with_failure_transport(
+        db,
+        target_decision_id: str,
+        *,
+        url: str,
+        source_type: str = "official_docs",
+        name: str | None = None,
+    ):
+        return await original_ingest(
+            db,
+            target_decision_id,
+            url=url,
+            source_type=source_type,
+            name=name,
+            transport=transport_holder["transport"],
+            dns_resolver=_public_dns,
+        )
+
+    monkeypatch.setattr(
+        source_routes,
+        "ingest_url_for_decision_service",
+        ingest_with_failure_transport,
+    )
+
+    def timeout_handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("release fixture timeout")
+
+    transport_holder["transport"] = httpx.MockTransport(timeout_handler)
+    timeout_response = await client.post(
+        f"/api/decisions/{decision_id}/sources/url",
+        json={
+            "url": "https://docs.timeout.example/remediation",
+            "source_type": "official_docs",
+        },
+    )
+    assert timeout_response.status_code == 201, timeout_response.text
+    timeout_source = timeout_response.json()
+    assert timeout_source["fetch_status"] == "failed"
+    assert timeout_source["error_code"] == "FETCH_TIMEOUT"
+    assert timeout_source["passage_count"] == 0
+
+    transport_holder["transport"] = httpx.MockTransport(
+        lambda _request: httpx.Response(
+            200,
+            headers={"content-type": "application/octet-stream"},
+            json={"not": "html"},
+        )
+    )
+    content_type_response = await client.post(
+        f"/api/decisions/{decision_id}/sources/url",
+        json={
+            "url": "https://docs.type.example/remediation",
+            "source_type": "official_docs",
+        },
+    )
+    assert content_type_response.status_code == 201, content_type_response.text
+    content_type_source = content_type_response.json()
+    assert content_type_source["fetch_status"] == "failed"
+    assert content_type_source["error_code"] == "UNSUPPORTED_CONTENT_TYPE"
+    assert content_type_source["passage_count"] == 0
+
+    transport_holder["transport"] = httpx.MockTransport(
+        lambda _request: httpx.Response(
+            200,
+            headers={
+                "content-type": "text/html",
+                "content-length": str(2 * 1024 * 1024 + 1),
+            },
+            content=b"<html><body>bounded response test</body></html>",
+        )
+    )
+    oversized_response = await client.post(
+        f"/api/decisions/{decision_id}/sources/url",
+        json={
+            "url": "https://docs.large.example/remediation",
+            "source_type": "official_docs",
+        },
+    )
+    assert oversized_response.status_code == 201, oversized_response.text
+    oversized_source = oversized_response.json()
+    assert oversized_source["fetch_status"] == "failed"
+    assert oversized_source["error_code"] == "RESPONSE_TOO_LARGE"
+    assert oversized_source["passage_count"] == 0
+
+    listed = await client.get(f"/api/decisions/{decision_id}/sources")
+    assert listed.status_code == 200
+    assert listed.json()["failed_url_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_ssrf_blocks_public_hostname_resolving_to_private_ip(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A public-looking hostname is blocked when DNS resolves to a private address."""
+    decision_id = await _create_decision(client, confirm=True)
+    attempted_requests: list[str] = []
+    transport = httpx.MockTransport(
+        lambda request: (
+            attempted_requests.append(str(request.url))
+            or httpx.Response(200, text="must not be fetched")
+        )
+    )
+    original_ingest = source_routes.ingest_url_for_decision_service
+
+    async def ingest_with_private_dns(
+        db,
+        target_decision_id: str,
+        *,
+        url: str,
+        source_type: str = "official_docs",
+        name: str | None = None,
+    ):
+        async def private_dns(_hostname: str, _port: int) -> list[str]:
+            return ["192.168.10.10"]
+
+        return await original_ingest(
+            db,
+            target_decision_id,
+            url=url,
+            source_type=source_type,
+            name=name,
+            transport=transport,
+            dns_resolver=private_dns,
+        )
+
+    monkeypatch.setattr(
+        source_routes,
+        "ingest_url_for_decision_service",
+        ingest_with_private_dns,
+    )
+    response = await client.post(
+        f"/api/decisions/{decision_id}/sources/url",
+        json={
+            "url": "https://public-looking.example/remediation",
+            "source_type": "official_docs",
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "SSRF_BLOCKED"
+    assert attempted_requests == []

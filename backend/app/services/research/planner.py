@@ -168,7 +168,7 @@ def _validate_llm_query_plans(
     by_hyp_branch: dict[tuple[str, str], ResearchQueryPlanItem] = {}
     for raw_item in envelope.query_plans:
         if not isinstance(raw_item, dict):
-            raise ValueError("Each query plan item must be an object.")
+            raise TypeError("Each query plan item must be an object.")
         hyp_id = str(raw_item.get("hypothesis_id") or "").strip()
         if hyp_id not in expected_set:
             continue

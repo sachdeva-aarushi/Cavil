@@ -3,14 +3,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
 import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-
-from app.db.session import build_async_engine, get_db, init_db
 from app.db.models import (
     DecisionRecord,
     EvidenceCandidateRecord,
@@ -20,15 +14,18 @@ from app.db.models import (
     ResearchQueryPlanRecord,
     ResearchRunRecord,
 )
+from app.db.session import build_async_engine, get_db, init_db
 from app.main import create_app
 from app.schemas.evidence import EvidenceItem, SyncEvidenceRequest
-from app.services.nli_verifier import verify_nli_pair
 from app.services.evidence_verification import (
     build_genuine_contradiction_pairs,
     verify_evidence_from_run_service,
 )
 from app.services.evidence_workspace import sync_evidence_from_run_service
-
+from app.services.nli_verifier import verify_nli_pair
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "evidence_verification_cases.json"
 

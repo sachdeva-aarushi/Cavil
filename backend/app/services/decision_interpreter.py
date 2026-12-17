@@ -341,7 +341,7 @@ def _extract_json_object(raw_response: str | dict[str, Any]) -> dict[str, Any]:
         if isinstance(message, dict) and isinstance(message.get("content"), str):
             raw_response = message["content"]
         else:
-            raise ValueError("Ollama dictionary response missing 'hypotheses' payload.")
+            raise TypeError("Ollama dictionary response missing 'hypotheses' payload.")
 
     text = raw_response.strip()
     if text.startswith("```"):
@@ -349,7 +349,7 @@ def _extract_json_object(raw_response: str | dict[str, Any]) -> dict[str, Any]:
         text = re.sub(r"\s*```$", "", text)
     parsed = json.loads(text)
     if not isinstance(parsed, dict):
-        raise ValueError("Ollama JSON output must be a JSON object.")
+        raise TypeError("Ollama JSON output must be a JSON object.")
     return parsed
 
 
@@ -399,7 +399,7 @@ def _validate_llm_hypotheses(raw_response: str | dict[str, Any]) -> list[Hypothe
     validated: list[HypothesisItem] = []
     for idx, raw_item in enumerate(envelope.hypotheses, start=1):
         if not isinstance(raw_item, dict):
-            raise ValueError(f"Hypothesis at index {idx} must be an object.")
+            raise TypeError(f"Hypothesis at index {idx} must be an object.")
         candidate = dict(raw_item)
         candidate["hypothesis_id"] = f"H-{idx:03d}"
         candidate["status"] = "untested"
