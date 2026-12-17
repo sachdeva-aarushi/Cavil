@@ -12,6 +12,7 @@ import {
 import {
   approveExperiment,
   compileExperiment,
+  exportDecisionRecord,
   getExperiment,
   listExperiments,
   patchExperiment,
@@ -75,6 +76,9 @@ export function ExperimentWorkspace({ decisionId }: ExperimentWorkspaceProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportedAt, setExportedAt] = useState<string | null>(null);
   const [approvalConfirmation, setApprovalConfirmation] = useState(false);
   const [approvalCheckbox, setApprovalCheckbox] = useState(false);
   const [approvalNote, setApprovalNote] = useState("");
@@ -304,6 +308,35 @@ export function ExperimentWorkspace({ decisionId }: ExperimentWorkspaceProps) {
       setActionError(getErrorMessage(err));
     } finally {
       setIsApproving(false);
+    }
+  };
+
+  const handleExportDecisionRecord = async () => {
+    if (!experiment || experiment.status !== "approved") return;
+    setIsExporting(true);
+    setExportError(null);
+    setExportedAt(null);
+    try {
+      const record = await exportDecisionRecord(
+        decisionId,
+        experiment.experiment_id,
+      );
+      const blob = new Blob([JSON.stringify(record, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = record.filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setExportedAt(record.exported_at);
+    } catch (err) {
+      setExportError(getErrorMessage(err));
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -992,6 +1025,37 @@ export function ExperimentWorkspace({ decisionId }: ExperimentWorkspaceProps) {
                           by {experiment.approved_by ?? "unknown"} ·{" "}
                           {formatTimestamp(experiment.approved_at)}
                         </p>
+                        <p className="mt-2 text-xs leading-relaxed text-[var(--cavil-dark-muted)]">
+                          This approval authorizes review of this experiment only. CAVIL does not execute it or make the final build, kill, or rollout decision.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleExportDecisionRecord()}
+                          disabled={isExporting}
+                          className="mt-4 w-full rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-2.5 text-xs font-medium text-[var(--cavil-white)] disabled:cursor-wait disabled:opacity-60"
+                        >
+                          {isExporting
+                            ? "Preparing decision record..."
+                            : "Download Decision Record (JSON)"}
+                        </button>
+                        {exportError && (
+                          <div role="alert" className="mt-3 rounded border border-[var(--cavil-accent)] px-3 py-2 text-xs text-[var(--cavil-white)]">
+                            <p>{exportError}</p>
+                            <button
+                              type="button"
+                              onClick={() => void handleExportDecisionRecord()}
+                              disabled={isExporting}
+                              className="mt-2 underline disabled:opacity-50"
+                            >
+                              Retry export
+                            </button>
+                          </div>
+                        )}
+                        {exportedAt && (
+                          <p role="status" className="mt-2 text-[11px] text-[var(--cavil-dark-muted)]">
+                            Decision record downloaded · {formatTimestamp(exportedAt)}
+                          </p>
+                        )}
                       </div>
                     ) : experiment.status === "rejected" ? (
                       <div className="mt-3">
@@ -1097,6 +1161,50 @@ export function ExperimentWorkspace({ decisionId }: ExperimentWorkspaceProps) {
                       </>
                     )}
                   </section>
+
+                  {experiment.approval_events.length > 0 && (
+                    <section
+                      aria-label="Experiment approval audit history"
+                      className="rounded-[var(--cavil-radius-md)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] p-5"
+                    >
+                      <h2 className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-muted)]">
+                        Approval Audit History
+                      </h2>
+                      <ol className="mt-3 space-y-3">
+                        {experiment.approval_events.map((event) => {
+                          const snapshotStatus = event.snapshot.status;
+                          const snapshotCohort = event.snapshot.cohort;
+                          return (
+                            <li
+                              key={event.event_id}
+                              className="border-l-2 border-[var(--cavil-accent)] pl-3"
+                            >
+                              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <p className="text-xs font-semibold uppercase text-[var(--cavil-ink)]">
+                                  {event.action} · {event.actor}
+                                </p>
+                                <time
+                                  dateTime={event.created_at}
+                                  className="font-mono text-[10px] text-[var(--cavil-muted)]"
+                                >
+                                  {formatTimestamp(event.created_at)}
+                                </time>
+                              </div>
+                              <p className="mt-1 text-xs text-[var(--cavil-muted)]">
+                                Saved snapshot · status {typeof snapshotStatus === "string" ? snapshotStatus : "recorded"}
+                                {typeof snapshotCohort === "string" && snapshotCohort
+                                  ? ` · cohort: ${snapshotCohort}`
+                                  : ""}
+                              </p>
+                              <p className="mt-1 text-xs text-[var(--cavil-ink)]">
+                                {event.note || "No approval note recorded."}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </section>
+                  )}
                 </aside>
               </div>
             </div>

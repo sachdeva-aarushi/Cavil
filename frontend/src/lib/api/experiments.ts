@@ -1,6 +1,7 @@
 import { API_BASE_URL, ApiClientError } from "@/lib/api/decisions";
 import type { ApiErrorDetail } from "@/types/decision";
 import type {
+  DecisionRecordExportResponse,
   ExperimentApprovalRequest,
   ExperimentCreateRequest,
   ExperimentListResponse,
@@ -150,5 +151,15 @@ export async function approveExperiment(
       method: "POST",
       body: JSON.stringify(payload),
     },
+  );
+}
+
+export async function exportDecisionRecord(
+  decisionId: string,
+  experimentId: string,
+): Promise<DecisionRecordExportResponse> {
+  const query = new URLSearchParams({ experiment_id: experimentId });
+  return experimentRequest(
+    `/api/decisions/${encodeURIComponent(decisionId)}/export?${query.toString()}`,
   );
 }

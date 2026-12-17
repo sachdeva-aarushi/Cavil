@@ -12,9 +12,9 @@ import pytest
 import pytest_asyncio
 from app.db.models import (
     EvidenceRecord,
-    ExperimentRecord,
     InvestigationRecord,
     ResearchRunRecord,
+    ReviewEventRecord,
 )
 from app.db.session import build_async_engine, get_db, init_db
 from app.main import create_app
@@ -419,3 +419,204 @@ async def test_approval_blocked_on_draft_with_missing_fields(
     detail = approval.json()["detail"]
     assert detail["code"] == "EXPERIMENT_APPROVAL_BLOCKED"
     assert detail["approval_blockers"]
+
+
+@pytest.mark.asyncio
+async def test_decision_record_export_requires_approved_experiment_and_preserves_audit(
+    client: AsyncClient,
+    test_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decision_id, investigation_id, selected_hypothesis_id = await _setup_confirmed_decision(
+        client, monkeypatch
+    )
+    await _add_evidence(
+        test_session_factory,
+        decision_id=decision_id,
+        investigation_id=investigation_id,
+        hypothesis_id=selected_hypothesis_id,
+        review_status="edited",
+        evidence_id="EV-EXPORT-EDITED",
+        metadata={"dataset_name": "Synthetic support tickets", "segment": "mid-market"},
+    )
+    await _add_evidence(
+        test_session_factory,
+        decision_id=decision_id,
+        investigation_id=investigation_id,
+        hypothesis_id=selected_hypothesis_id,
+        review_status="rejected",
+        evidence_id="EV-EXPORT-REJECTED",
+    )
+
+    reviewed_at = datetime.now(UTC)
+    async with test_session_factory() as session:
+        item = await session.get(EvidenceRecord, "EV-EXPORT-EDITED")
+        assert item is not None
+        item.canonical_url = "https://docs.example.test/incident-remediation"
+        item.human_relation = "qualifies"
+        item.human_note = "Only applies to teams with human approval."
+        item.reviewed_by = "qa-founder"
+        item.reviewed_at = reviewed_at
+        session.add(
+            ReviewEventRecord(
+                review_event_id="REV-EXPORT-001",
+                evidence_id=item.evidence_id,
+                decision_id=decision_id,
+                original_relation_suggestion="supports",
+                previous_review_status="pending",
+                new_review_status="edited",
+                action="edit_relation",
+                reviewed_relation="qualifies",
+                note=item.human_note,
+                actor="qa-founder",
+                created_at=reviewed_at,
+            )
+        )
+        await session.commit()
+
+    payload = {
+        "cohort": "Mid-market DevOps teams",
+        "inclusion_criteria": ["Active incident responders"],
+        "method": "Human-reviewed pilot",
+        "duration_days": 21,
+        "primary_metric": {
+            "name": "Mean time to resolution",
+            "definition": "Minutes from incident alert to resolved status",
+            "unit": "minutes",
+        },
+        "baseline": {"collection_plan": "Measure the prior 30 days"},
+        "guardrail_metrics": [
+            {
+                "name": "Rollback rate",
+                "definition": "Incidents requiring rollback divided by pilot incidents",
+                "unit": "percent",
+            }
+        ],
+        "success_threshold": {
+            "operator": "lte",
+            "value": 30,
+            "unit": "minutes",
+            "rationale": "Meet the stated outcome target.",
+        },
+        "failure_conditions": ["Rollback rate exceeds the agreed guardrail"],
+        "minimum_observations": 20,
+        "owner": "QA founder",
+        "rationale": "Test the selected hypothesis with a bounded cohort.",
+    }
+    created = await client.post(
+        f"/api/decisions/{decision_id}/experiments",
+        json=payload,
+    )
+    assert created.status_code == 201
+    experiment_id = created.json()["experiment_id"]
+
+    premature_export = await client.get(
+        f"/api/decisions/{decision_id}/export",
+        params={"experiment_id": experiment_id},
+    )
+    assert premature_export.status_code == 409
+    assert premature_export.json()["detail"]["code"] == "EXPERIMENT_NOT_APPROVED"
+
+    approved = await client.post(
+        f"/api/decisions/{decision_id}/experiments/{experiment_id}/approve",
+        json={
+            "action": "approve",
+            "actor": "qa-founder",
+            "note": "Approved for human-run pilot only.",
+        },
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+
+    exported = await client.get(
+        f"/api/decisions/{decision_id}/export",
+        params={"experiment_id": experiment_id},
+    )
+    assert exported.status_code == 200
+    data = exported.json()
+
+    assert data["record_type"] == "cavil_decision_record"
+    assert data["schema_version"] == "1.0"
+    assert data["filename"] == f"cavil-decision-record-{decision_id}-{experiment_id}.json"
+    assert data["decision"]["status"] == "confirmed"
+    assert data["decision"]["brief"]["proposed_decision"] == "Pilot AI-assisted remediation"
+    assert data["decision"]["confirmed_at"] is not None
+    assert any(event["stage"] == "confirmation" for event in data["confirmation_events"])
+    assert data["investigation"]["investigation_id"] == investigation_id
+    exported_hypothesis_ids = {item["hypothesis_id"] for item in data["hypotheses"]}
+    assert selected_hypothesis_id in exported_hypothesis_ids
+    assert len(exported_hypothesis_ids) >= 3
+
+    evidence_by_id = {item["evidence_id"]: item for item in data["evidence"]}
+    assert set(evidence_by_id) == {"EV-EXPORT-EDITED", "EV-EXPORT-REJECTED"}
+    edited_evidence = evidence_by_id["EV-EXPORT-EDITED"]
+    assert edited_evidence["canonical_url"] == "https://docs.example.test/incident-remediation"
+    assert edited_evidence["locator"] == "row-1"
+    assert edited_evidence["excerpt"] == "Synthetic QA evidence."
+    assert edited_evidence["metadata"]["dataset_name"] == "Synthetic support tickets"
+    assert edited_evidence["review_status"] == "edited"
+    assert edited_evidence["relation_suggestion"] == "supports"
+    assert edited_evidence["human_relation"] == "qualifies"
+    assert edited_evidence["effective_relation"] == "qualifies"
+    assert edited_evidence["reviewed_by"] == "qa-founder"
+    assert edited_evidence["reviewed_at"] is not None
+    assert edited_evidence["review_events"][0]["original_relation_suggestion"] == "supports"
+    assert edited_evidence["review_events"][0]["note"] == (
+        "Only applies to teams with human approval."
+    )
+    assert evidence_by_id["EV-EXPORT-REJECTED"]["review_status"] == "rejected"
+
+    assert data["experiment"]["experiment_id"] == experiment_id
+    assert data["experiment"]["status"] == "approved"
+    assert data["experiment"]["cohort"] == payload["cohort"]
+    assert data["experiment"]["method"] == payload["method"]
+    assert data["experiment"]["duration_days"] == payload["duration_days"]
+    assert data["experiment"]["primary_metric"]["name"] == payload["primary_metric"]["name"]
+    assert data["experiment"]["baseline"]["collection_plan"] == payload["baseline"]["collection_plan"]
+    assert data["experiment"]["guardrail_metrics"] == payload["guardrail_metrics"]
+    assert data["experiment"]["success_threshold"]["rationale"] == (
+        payload["success_threshold"]["rationale"]
+    )
+    assert data["experiment"]["failure_conditions"] == payload["failure_conditions"]
+    assert data["approval_event"]["action"] == "approve"
+    assert data["approval_event"]["actor"] == "qa-founder"
+    assert data["approval_event"]["note"] == "Approved for human-run pilot only."
+    assert data["approval_event"]["snapshot"]["status"] == "approved"
+    assert "does not authorize" in data["scope_note"].lower()
+
+
+@pytest.mark.asyncio
+async def test_decision_record_export_not_found_and_confirmation_gate(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decision_id, _, _ = await _setup_confirmed_decision(client, monkeypatch)
+
+    missing_decision = await client.get(
+        "/api/decisions/DEC-NOT-FOUND/export",
+        params={"experiment_id": "EXP-NOT-FOUND"},
+    )
+    assert missing_decision.status_code == 404
+    assert missing_decision.json()["detail"]["code"] == "DECISION_NOT_FOUND"
+
+    missing_experiment = await client.get(
+        f"/api/decisions/{decision_id}/export",
+        params={"experiment_id": "EXP-NOT-FOUND"},
+    )
+    assert missing_experiment.status_code == 404
+    assert missing_experiment.json()["detail"]["code"] == "EXPERIMENT_NOT_FOUND"
+
+    decision = await client.get(f"/api/decisions/{decision_id}")
+    assert decision.status_code == 200
+    updated = await client.patch(
+        f"/api/decisions/{decision_id}",
+        json={"brief": {"target_segment": "Enterprise operators"}},
+    )
+    assert updated.status_code == 200
+
+    unconfirmed_export = await client.get(
+        f"/api/decisions/{decision_id}/export",
+        params={"experiment_id": "EXP-NOT-FOUND"},
+    )
+    assert unconfirmed_export.status_code == 409
+    assert unconfirmed_export.json()["detail"]["code"] == "DECISION_NOT_CONFIRMED"
