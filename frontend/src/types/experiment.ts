@@ -1,3 +1,10 @@
+import type { DecisionBrief } from "@/types/decision";
+import type {
+  EvidenceRelation,
+  ReviewEventItem,
+  ReviewStatus,
+} from "@/types/evidence";
+
 export type ExperimentStatus =
   | "draft"
   | "ready_for_approval"
@@ -168,4 +175,102 @@ export interface ExperimentApprovalRequest {
   action: "approve" | "reject";
   actor: string;
   note?: string | null;
+}
+
+export interface DecisionRecordHypothesis {
+  hypothesis_id: string;
+  position: number;
+  statement: string;
+  why_it_matters: string;
+  supporting_evidence_needed: string[];
+  disconfirming_evidence_needed: string[];
+  falsifier: string;
+  rationale: string;
+  uncertainty: string;
+  impact_if_false: string;
+  evidence_uncertainty: string;
+  reversibility: string;
+  status: string;
+}
+
+export interface DecisionRecordEvidence {
+  evidence_id: string;
+  decision_id: string;
+  investigation_id: string | null;
+  run_id: string | null;
+  candidate_id: string | null;
+  hypothesis_id: string;
+  source_id: string | null;
+  source_type: string;
+  source_name: string;
+  canonical_url: string | null;
+  captured_at: string;
+  published_at: string | null;
+  excerpt: string;
+  locator: string;
+  branch: string;
+  independence_group: string;
+  duplicate_count: number;
+  is_synthetic: boolean;
+  relation_suggestion: EvidenceRelation;
+  relation_reason: string;
+  epistemic_status: string;
+  quality_dimensions: Record<string, string>;
+  quality_explanations: Record<string, string>;
+  limitations: string[];
+  review_status: ReviewStatus;
+  human_relation: EvidenceRelation | null;
+  effective_relation: EvidenceRelation;
+  human_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_events: ReviewEventItem[];
+  metadata: Record<string, unknown>;
+}
+
+export interface DecisionRecordExportResponse {
+  record_type: "cavil_decision_record";
+  schema_version: "1.0";
+  filename: string;
+  exported_at: string;
+  decision: {
+    decision_id: string;
+    title: string;
+    status: "confirmed";
+    brief: DecisionBrief;
+    confirmed_at: string;
+    created_at: string;
+    updated_at: string;
+  };
+  confirmation_events: Array<{
+    event_id: string;
+    stage: string;
+    status: string;
+    detail: string;
+    created_at: string;
+  }>;
+  investigation: {
+    investigation_id: string;
+    status: string;
+    model_used: string;
+    is_fallback: boolean;
+    fallback_reason: string | null;
+    created_at: string;
+    completed_at: string | null;
+  };
+  research_run: {
+    run_id: string;
+    status: string;
+    current_stage: string;
+    adapter_statuses: Array<Record<string, unknown>>;
+    error_code: string | null;
+    error_message: string | null;
+    created_at: string;
+    completed_at: string | null;
+  } | null;
+  hypotheses: DecisionRecordHypothesis[];
+  evidence: DecisionRecordEvidence[];
+  experiment: ExperimentResponse;
+  approval_event: ExperimentApprovalEvent;
+  scope_note: string;
 }
