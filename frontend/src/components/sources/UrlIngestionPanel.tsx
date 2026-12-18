@@ -85,27 +85,22 @@ export function UrlIngestionPanel({
   return (
     <section
       aria-labelledby="url-ingestion-heading"
-      className="flex flex-col rounded-[var(--cavil-radius-md)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] text-[var(--cavil-ink)]"
+      className="ws-glass-panel flex flex-col p-5 sm:p-6 text-[var(--ws-ink)]"
     >
-      <div className="border-b border-[var(--cavil-line)] px-5 py-4">
-        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-muted)]">
-          External Public Evidence · Read-Only
-        </p>
-        <h2
-          id="url-ingestion-heading"
-          className="font-editorial mt-1 text-xl text-[var(--cavil-ink)]"
-        >
+      <div className="border-b border-[var(--ws-line)] pb-4">
+        <p className="ws-label">External Public Evidence · Read-Only</p>
+        <h2 id="url-ingestion-heading" className="ws-display mt-1 text-xl">
           Fetch &amp; Verify Public URL
         </h2>
-        <p className="mt-1 text-xs leading-relaxed text-[var(--cavil-muted)]">
+        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-[var(--ws-muted)]">
           Retrieve bounded passages from official vendor documentation,
           pricing pages, changelogs, GitHub, or Hacker News discussions.
         </p>
       </div>
 
-      <div className="flex-1 space-y-5 p-5">
+      <div className="mt-5 flex-1 space-y-5">
         {/* SSRF & Read-Only Guardrails Notice */}
-        <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] p-3.5 text-xs">
+        <div className="ws-glass-card p-3.5 text-xs">
           <div className="flex items-center gap-2">
             <svg
               width="14"
@@ -113,7 +108,7 @@ export function UrlIngestionPanel({
               viewBox="0 0 16 16"
               fill="none"
               aria-hidden="true"
-              className="shrink-0 text-[var(--cavil-ink)]"
+              className="shrink-0 text-[var(--ws-accent)]"
             >
               <path
                 d="M8 1.75L13 3.75V7.75C13 10.95 10.85 13.65 8 14.5C5.15 13.65 3 10.95 3 7.75V3.75L8 1.75Z"
@@ -121,55 +116,66 @@ export function UrlIngestionPanel({
                 strokeWidth="1.25"
               />
             </svg>
-            <span className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--cavil-ink)]">
+            <span className="ws-label text-[var(--ws-ink)]">
               SSRF &amp; Untrusted Content Guardrails
             </span>
           </div>
-          <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[var(--cavil-muted)]">
+          <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-[var(--ws-muted)]">
             HTTP(S) only · localhost/private IPs blocked · 2 MB &amp; timeout
             bounds
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-[var(--cavil-muted)]">
+          <p className="mt-1 text-[11px] leading-relaxed text-[var(--ws-muted)]">
             All external fetches are read-only. Fetched text is stored as
             untrusted data and cannot alter investigation policy.
           </p>
         </div>
 
         <form onSubmit={handleFormSubmit} className="space-y-4">
-          {/* Source Type Selector */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="public-source-type"
-              className="block font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-muted)]"
-            >
-              1. Source Type
-            </label>
-            <select
-              id="public-source-type"
-              value={sourceType}
-              disabled={isSubmitting}
-              onChange={(e) =>
-                setSourceType(e.target.value as PublicSourceType)
-              }
-              className="w-full rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-2 text-xs text-[var(--cavil-ink)] disabled:opacity-60"
-            >
-              {PUBLIC_SOURCE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-[var(--cavil-muted)]">
-              {selectedTypeMeta.hint}
-            </p>
+          {/* Source Type & URL */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="public-source-type" className="ws-label block">
+                1. Source Type
+              </label>
+              <select
+                id="public-source-type"
+                value={sourceType}
+                disabled={isSubmitting}
+                onChange={(e) =>
+                  setSourceType(e.target.value as PublicSourceType)
+                }
+                className="ws-neu-inset w-full px-3 py-2 text-xs text-[var(--ws-ink)] disabled:opacity-60"
+              >
+                {PUBLIC_SOURCE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-[var(--ws-muted)]">
+                {selectedTypeMeta.hint}
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="public-source-label" className="ws-label block">
+                3. Custom Label (Optional)
+              </label>
+              <input
+                id="public-source-label"
+                type="text"
+                value={customName}
+                disabled={isSubmitting}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder="e.g., PagerDuty AIOps Official Documentation"
+                className="ws-neu-inset w-full px-3 py-2 text-xs text-[var(--ws-ink)] placeholder:text-[var(--ws-muted)] disabled:opacity-60"
+              />
+            </div>
           </div>
 
           {/* URL Input */}
           <div className="space-y-1.5">
-            <label
-              htmlFor="public-source-url"
-              className="block font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-muted)]"
-            >
+            <label htmlFor="public-source-url" className="ws-label block">
               2. Public URL
             </label>
             <input
@@ -184,26 +190,7 @@ export function UrlIngestionPanel({
                 if (submitError) setSubmitError(null);
               }}
               placeholder="https://docs.vendor.com/incident-remediation"
-              className="w-full rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-2 font-mono text-xs text-[var(--cavil-ink)] placeholder:text-[var(--cavil-muted)] disabled:opacity-60"
-            />
-          </div>
-
-          {/* Optional Custom Label */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="public-source-label"
-              className="block font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-muted)]"
-            >
-              3. Custom Label (Optional)
-            </label>
-            <input
-              id="public-source-label"
-              type="text"
-              value={customName}
-              disabled={isSubmitting}
-              onChange={(e) => setCustomName(e.target.value)}
-              placeholder="e.g., PagerDuty AIOps Official Documentation"
-              className="w-full rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-2 text-xs text-[var(--cavil-ink)] placeholder:text-[var(--cavil-muted)] disabled:opacity-60"
+              className="ws-neu-inset w-full px-3 py-2 font-mono text-xs text-[var(--ws-ink)] placeholder:text-[var(--ws-muted)] disabled:opacity-60"
             />
           </div>
 
@@ -211,7 +198,7 @@ export function UrlIngestionPanel({
           {validationError && (
             <p
               role="alert"
-              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] px-3 py-2 text-xs text-[var(--cavil-ink)]"
+              className="rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 px-3 py-2 text-xs text-rose-950"
             >
               {validationError}
             </p>
@@ -221,12 +208,10 @@ export function UrlIngestionPanel({
           {submitError && (
             <div
               role="alert"
-              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-3.5 text-xs"
+              className="rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 p-3.5 text-xs text-rose-950"
             >
-              <p className="font-medium text-[var(--cavil-ink)]">
-                URL Blocked or Invalid
-              </p>
-              <p className="mt-1 leading-relaxed text-[var(--cavil-muted)]">
+              <p className="font-semibold">URL Blocked or Invalid</p>
+              <p className="mt-1 leading-relaxed text-rose-800">
                 {submitError}
               </p>
             </div>
@@ -236,23 +221,23 @@ export function UrlIngestionPanel({
           {lastOutcome && lastOutcome.fetch_status === "failed" && (
             <div
               role="alert"
-              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-3.5 text-xs"
+              className="rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 p-3.5 text-xs text-rose-950"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-[var(--cavil-ink)]">
+                <span className="font-semibold">
                   Remote Fetch Failed (Recorded as Failed)
                 </span>
-                <span className="font-mono text-[11px] text-[var(--cavil-muted)]">
+                <span className="font-mono text-[11px] text-rose-700">
                   {lastOutcome.source_id}
                 </span>
               </div>
-              <p className="mt-1 leading-relaxed text-[var(--cavil-muted)]">
+              <p className="mt-1 leading-relaxed text-rose-800">
                 {lastOutcome.error_message ||
                   "The remote URL could not be retrieved within bounds."}
               </p>
-              <p className="mt-1.5 text-[11px] text-[var(--cavil-muted)]">
-                This failed attempt is logged in the Source List below with a
-                Retry action.
+              <p className="mt-1.5 text-[11px] text-rose-700">
+                This failed attempt is logged in the Ingested Sources table
+                below with a Retry action.
               </p>
             </div>
           )}
@@ -261,20 +246,20 @@ export function UrlIngestionPanel({
             <div
               role="status"
               aria-live="polite"
-              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-paper)] p-3.5 text-xs"
+              className="ws-glass-card border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-emerald-950"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-medium text-[var(--cavil-ink)]">
+                <span className="font-medium">
                   {lastOutcome.fetch_status === "partial"
                     ? "Partially Fetched"
                     : "Fetched & Verified"}{" "}
                   · {lastOutcome.name}
                 </span>
-                <span className="font-mono text-[11px] text-[var(--cavil-muted)]">
+                <span className="font-mono text-[11px] text-emerald-700">
                   {lastOutcome.source_id}
                 </span>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-[var(--cavil-muted)]">
+              <p className="mt-1 font-mono text-[11px] text-emerald-800">
                 HTTP {lastOutcome.http_status ?? "—"} ·{" "}
                 {lastOutcome.passage_count} passages ·{" "}
                 {formatByteSize(lastOutcome.content_length_bytes)}
@@ -282,11 +267,21 @@ export function UrlIngestionPanel({
             </div>
           )}
 
-          <div className="flex items-center justify-end pt-1">
+          <div className="flex items-center justify-end gap-2 pt-1">
+            {submitError && (
+              <button
+                type="button"
+                onClick={() => void submitUrl()}
+                disabled={isSubmitting}
+                className="ws-btn-secondary"
+              >
+                Retry
+              </button>
+            )}
             <button
               type="submit"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] disabled:opacity-50"
+              className="ws-btn-primary"
             >
               {isSubmitting ? "Fetching & Verifying..." : "Fetch & Verify URL"}
             </button>

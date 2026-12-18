@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { CavilMark } from "@/components/brand/CavilMark";
+import { AmbientOrb } from "@/components/workspace/AmbientOrb";
 import type {
   DecisionStatus,
   DecisionSummaryItem,
@@ -29,7 +31,7 @@ export type WorkspaceStageKey =
   | "evidence_matrix"
   | "experiment";
 
-interface WorkspaceShellProps {
+export interface WorkspaceShellProps {
   activeDecisionId?: string | null;
   activeStage?: WorkspaceStageKey;
   statusPill: WorkspaceStatusPill;
@@ -72,7 +74,7 @@ function buildWorkflowStages(
       label: "Decision Brief",
       unlocked: true,
       isActive: activeStage === "decision_brief",
-      href: canLinkUnlocked ? `/decisions/${activeDecisionId}` : null,
+      href: activeDecisionId ? `/decisions/${activeDecisionId}` : null,
       statusLabel: activeStage === "decision_brief" ? "Active" : "Unlocked",
       blocked_reason: null,
     },
@@ -97,7 +99,7 @@ function buildWorkflowStages(
       label: "Hypotheses",
       unlocked,
       isActive: activeStage === "hypotheses",
-      href: canLinkUnlocked ? `/decisions/${activeDecisionId}#hypotheses` : null,
+      href: canLinkUnlocked ? `/decisions/${activeDecisionId}/hypotheses` : null,
       statusLabel:
         activeStage === "hypotheses"
           ? "Active"
@@ -151,21 +153,147 @@ function getSummaryStatusLabel(status: DecisionStatus | string): string {
   }
 }
 
+function getSummaryStatusClass(status: DecisionStatus | string): string {
+  switch (status) {
+    case "confirmed":
+      return "border-[var(--ws-accent)]/30 bg-[var(--ws-accent-soft)] text-[var(--ws-accent-hover)]";
+    case "needs_clarification":
+      return "border-[var(--ws-line-strong)] bg-white/80 text-[var(--ws-ink)]";
+    case "draft":
+    default:
+      return "border-[var(--ws-line)] bg-[var(--ws-glass-subtle)] text-[var(--ws-muted)]";
+  }
+}
+
 function getStatusDotClass(tone: WorkspaceStatusTone): string {
   switch (tone) {
     case "confirmed":
-      return "bg-[var(--cavil-white)]";
+      return "bg-[var(--ws-accent)]";
     case "clarification":
     case "draft":
-      return "bg-[var(--cavil-accent)]";
+      return "bg-[#4f6d9a]";
     case "offline":
-      return "bg-[var(--cavil-dark-muted)]";
+      return "bg-[var(--ws-muted)]";
     case "loading":
-      return "bg-[var(--cavil-accent)] animate-pulse";
+      return "bg-[var(--ws-accent)] animate-pulse";
     case "idle":
     default:
-      return "bg-[var(--cavil-dark-muted)]";
+      return "bg-[var(--ws-muted)]/70";
   }
+}
+
+function getStageTitle(stage: WorkspaceStageKey): string {
+  switch (stage) {
+    case "decision_brief":
+      return "Decision Brief";
+    case "evidence_intake":
+      return "Evidence Intake";
+    case "hypotheses":
+      return "Hypotheses";
+    case "evidence_matrix":
+      return "Evidence Matrix";
+    case "experiment":
+      return "Experiment";
+    default:
+      return "Decision Workspace";
+  }
+}
+
+function ChatIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M4 5.5C4 4.4 4.9 3.5 6 3.5H14C15.1 3.5 16 4.4 16 5.5V11.5C16 12.6 15.1 13.5 14 13.5H8.5L5 16.5V13.5H6C4.9 13.5 4 12.6 4 11.5V5.5Z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function InvestigationsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+      <path
+        d="M6.5 7.5H13.5M6.5 10.5H13.5M6.5 13.5H10.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function EvidenceIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M3.5 6.5H16.5M3.5 10H16.5M3.5 13.5H16.5M8.5 3.5V16.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <rect
+        x="3.5"
+        y="3.5"
+        width="13"
+        height="13"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+      />
+    </svg>
+  );
+}
+
+function ExperimentsIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M7.5 3.5H12.5M8.5 3.5V7.8L4.8 14.4C4.3 15.3 4.9 16.5 6 16.5H14C15.1 16.5 15.7 15.3 15.2 14.4L11.5 7.8V3.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M6.8 12.5H13.2"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function HistoryIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <path
+        d="M4.2 10A5.8 5.8 0 1 0 6 5.8L4.2 7.5M4.2 4.2V7.5H7.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10 7V10.2L12.2 11.5"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 export function WorkspaceShell({
@@ -183,396 +311,122 @@ export function WorkspaceShell({
   onDeleteDecision,
   children,
 }: WorkspaceShellProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const pathname = usePathname();
+  const [railPinned, setRailPinned] = useState(false);
+  const [railHovered, setRailHovered] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const stages = buildWorkflowStages(
-    activeDecisionId,
-    activeStage,
-    researchGate,
+  const railExpanded = railPinned || railHovered;
+
+  const stages = useMemo(
+    () => buildWorkflowStages(activeDecisionId, activeStage, researchGate),
+    [activeDecisionId, activeStage, researchGate],
   );
 
+  const activeDecision = useMemo(
+    () =>
+      activeDecisionId
+        ? decisions.find((item) => item.decision_id === activeDecisionId) ?? null
+        : null,
+    [activeDecisionId, decisions],
+  );
+
+  const filteredDecisions = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return decisions;
+    return decisions.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.decision_id.toLowerCase().includes(q),
+    );
+  }, [decisions, historyQuery]);
+
   useEffect(() => {
-    if (!sidebarOpen) return;
+    if (!historyOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setSidebarOpen(false);
+        setHistoryOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [sidebarOpen]);
+  }, [historyOpen]);
 
   const handleSelectItem = (decisionId: string) => {
-    setSidebarOpen(false);
+    setHistoryOpen(false);
     setConfirmDeleteId(null);
     onSelectDecision(decisionId);
   };
 
   const handleNewClick = () => {
-    setSidebarOpen(false);
+    setHistoryOpen(false);
     setConfirmDeleteId(null);
     onNewInvestigation();
   };
 
-  const renderSidebarBody = () => (
-    <div className="flex h-full flex-col justify-between overflow-y-auto px-4 py-5">
-      <div className="space-y-7">
-        {/* Section 1: Workflow Stages */}
-        <section aria-label="Workflow stages">
-          <p className="px-2 font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--cavil-dark-muted)]">
-            Workflow Stages
-          </p>
-          <ol className="mt-3 space-y-1.5">
-            {stages.map((stage) => {
-              const isActive = stage.isActive;
-              const isLocked = !stage.unlocked;
+  const navItems = [
+    {
+      key: "chat",
+      label: "Talk to CAVIL",
+      href: "/chat",
+      active: pathname === "/chat",
+      icon: <ChatIcon />,
+    },
+    {
+      key: "investigations",
+      label: "Investigations",
+      href: activeDecisionId ? `/decisions/${activeDecisionId}` : "/investigations",
+      active:
+        pathname === "/investigations" ||
+        (Boolean(activeDecisionId) &&
+          (pathname === `/decisions/${activeDecisionId}` ||
+            pathname?.startsWith(`/decisions/${activeDecisionId}/sources`) ||
+            pathname?.startsWith(`/decisions/${activeDecisionId}/hypotheses`))),
+      icon: <InvestigationsIcon />,
+    },
+    {
+      key: "evidence",
+      label: "Evidence Library",
+      href: activeDecisionId
+        ? `/decisions/${activeDecisionId}/evidence`
+        : "/evidence",
+      active:
+        pathname === "/evidence" || Boolean(pathname?.endsWith("/evidence")),
+      icon: <EvidenceIcon />,
+    },
+    {
+      key: "experiments",
+      label: "Experiments",
+      href: activeDecisionId
+        ? `/decisions/${activeDecisionId}/experiment`
+        : "/experiments",
+      active:
+        pathname === "/experiments" || Boolean(pathname?.endsWith("/experiment")),
+      icon: <ExperimentsIcon />,
+    },
+  ];
 
-              const itemClass = `rounded-[var(--cavil-radius-sm)] border transition-colors ${
-                isActive
-                  ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                  : isLocked
-                    ? "border-[var(--cavil-dark-line)]/70 bg-transparent text-[var(--cavil-dark-muted)]"
-                    : "border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)] hover:border-[var(--cavil-white)]/45 hover:bg-[var(--cavil-dark-hover)]"
-              }`;
-
-              const innerContent = (
-                <>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-xs font-medium">
-                      <span
-                        className={`font-mono text-[11px] ${
-                          isActive
-                            ? "text-[var(--cavil-accent)]"
-                            : "text-[var(--cavil-dark-muted)]"
-                        }`}
-                      >
-                        {stage.step}
-                      </span>
-                      <span>{stage.label}</span>
-                    </span>
-
-                    {isLocked ? (
-                      <svg
-                        width="13"
-                        height="13"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                        className="shrink-0 text-[var(--cavil-dark-muted)]"
-                      >
-                        <rect
-                          x="3"
-                          y="7"
-                          width="10"
-                          height="7"
-                          rx="1"
-                          stroke="currentColor"
-                          strokeWidth="1.25"
-                        />
-                        <path
-                          d="M5.25 7V5.25C5.25 3.73 6.48 2.5 8 2.5C9.52 2.5 10.75 3.73 10.75 5.25V7"
-                          stroke="currentColor"
-                          strokeWidth="1.25"
-                        />
-                      </svg>
-                    ) : (
-                      <span
-                        className={`font-mono text-[10px] uppercase tracking-wider ${
-                          isActive
-                            ? "text-[var(--cavil-accent)]"
-                            : "text-[var(--cavil-dark-muted)]"
-                        }`}
-                      >
-                        {stage.statusLabel}
-                      </span>
-                    )}
-                  </div>
-
-                  {isLocked && (
-                    <p className="mt-1 pl-6 text-[11px] leading-snug text-[var(--cavil-dark-muted)]/85">
-                      {stage.blocked_reason || "Confirm brief to unlock"}
-                    </p>
-                  )}
-                </>
-              );
-
-              return (
-                <li key={stage.stage_key} className={itemClass}>
-                  {stage.href && !isLocked ? (
-                    <Link
-                      href={stage.href}
-                      onClick={() => setSidebarOpen(false)}
-                      aria-current={isActive ? "page" : undefined}
-                      className="block px-3 py-2.5"
-                    >
-                      {innerContent}
-                    </Link>
-                  ) : (
-                    <div
-                      aria-current={isActive ? "page" : undefined}
-                      className="px-3 py-2.5"
-                    >
-                      {innerContent}
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-
-        {/* Section 2: Saved Investigations */}
-        <section aria-label="Saved investigations">
-          <div className="flex items-center justify-between px-2">
-            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--cavil-dark-muted)]">
-              Saved Investigations
-            </p>
-            {!decisionsLoading && !decisionsError && (
-              <span className="font-mono text-[11px] text-[var(--cavil-dark-muted)]">
-                {decisions.length}
-              </span>
-            )}
-          </div>
-
-          <div className="mt-3">
-            {decisionsLoading && decisions.length === 0 ? (
-              <div
-                role="status"
-                aria-label="Loading saved investigations"
-                className="space-y-2"
-              >
-                {[0, 1, 2].map((idx) => (
-                  <div
-                    key={idx}
-                    className="h-16 animate-pulse rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface)]"
-                  />
-                ))}
-              </div>
-            ) : decisionsError ? (
-              <div
-                role="alert"
-                className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-dark-surface)] p-3 text-xs"
-              >
-                <p className="font-medium text-[var(--cavil-white)]">
-                  Unable to load saved briefs
-                </p>
-                <p className="mt-1 leading-relaxed text-[var(--cavil-dark-muted)]">
-                  {decisionsError}
-                </p>
-                <button
-                  type="button"
-                  onClick={onRetryDecisions}
-                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-2.5 py-1 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-dark-hover)]"
-                >
-                  <svg
-                    width="12"
-                    height="12"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5"
-                      stroke="currentColor"
-                      strokeWidth="1.35"
-                      strokeLinecap="square"
-                    />
-                  </svg>
-                  Retry
-                </button>
-              </div>
-            ) : decisions.length === 0 ? (
-              <div className="rounded-[var(--cavil-radius-sm)] border border-dashed border-[var(--cavil-dark-line)] p-4 text-xs text-[var(--cavil-dark-muted)]">
-                <p className="font-medium text-[var(--cavil-white)]">
-                  No saved briefs yet
-                </p>
-                <p className="mt-1 leading-relaxed">
-                  Start an investigation in the workspace to capture and persist
-                  your first Decision Brief.
-                </p>
-              </div>
-            ) : (
-              <ul className="space-y-2">
-                {decisions.map((item) => {
-                  const isSelected = item.decision_id === activeDecisionId;
-                  const isConfirmingDelete =
-                    confirmDeleteId === item.decision_id;
-                  const isDeleting = deletingDecisionId === item.decision_id;
-
-                  return (
-                    <li
-                      key={item.decision_id}
-                      className={`rounded-[var(--cavil-radius-sm)] border transition-colors ${
-                        isSelected
-                          ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)]"
-                          : "border-[var(--cavil-dark-line)] bg-transparent hover:border-[var(--cavil-dark-line-strong)] hover:bg-[var(--cavil-dark-hover)]"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2 p-2.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectItem(item.decision_id)}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <span className="block truncate text-xs font-medium text-[var(--cavil-white)]">
-                            {item.title}
-                          </span>
-                          <span className="mt-1.5 flex items-center gap-2">
-                            <span className="font-mono text-[11px] text-[var(--cavil-dark-muted)]">
-                              {item.decision_id}
-                            </span>
-                            <span
-                              className={`rounded-[var(--cavil-radius-sm)] border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
-                                item.status === "confirmed"
-                                  ? "border-[var(--cavil-white)]/40 text-[var(--cavil-white)]"
-                                  : item.status === "needs_clarification"
-                                    ? "border-[var(--cavil-accent)] text-[var(--cavil-accent)]"
-                                    : "border-[var(--cavil-dark-line-strong)] text-[var(--cavil-dark-muted)]"
-                              }`}
-                            >
-                              {getSummaryStatusLabel(item.status)}
-                            </span>
-                          </span>
-                        </button>
-
-                        {!isConfirmingDelete && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(item.decision_id)}
-                            disabled={isDeleting}
-                            aria-label={`Delete ${item.title}`}
-                            title="Delete investigation"
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--cavil-radius-sm)] text-[var(--cavil-dark-muted)] transition-colors hover:bg-[var(--cavil-dark-hover)] hover:text-[var(--cavil-white)] disabled:opacity-40"
-                          >
-                            <svg
-                              width="13"
-                              height="13"
-                              viewBox="0 0 16 16"
-                              fill="none"
-                              aria-hidden="true"
-                            >
-                              <path
-                                d="M3 4.5H13M6.25 4.5V3H9.75V4.5M5 4.5L5.5 13H10.5L11 4.5"
-                                stroke="currentColor"
-                                strokeWidth="1.25"
-                                strokeLinecap="square"
-                              />
-                            </svg>
-                          </button>
-                        )}
-                      </div>
-
-                      {isConfirmingDelete && (
-                        <div className="flex items-center justify-between gap-2 border-t border-[var(--cavil-dark-line)] px-2.5 py-2 text-[11px]">
-                          <span className="text-[var(--cavil-dark-muted)]">
-                            {item.status === "confirmed"
-                              ? "Delete brief?"
-                              : "Discard draft?"}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              disabled={isDeleting}
-                              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] px-2 py-0.5 text-[var(--cavil-dark-muted)] hover:text-[var(--cavil-white)]"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                await onDeleteDecision(item.decision_id);
-                                setConfirmDeleteId(null);
-                              }}
-                              disabled={isDeleting}
-                              className="rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-2 py-0.5 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)] disabled:opacity-50"
-                            >
-                              {isDeleting ? "Deleting..." : "Confirm"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        </section>
-      </div>
-
-      <div className="mt-6 border-t border-[var(--cavil-dark-line)] pt-4">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs text-[var(--cavil-dark-muted)] transition-colors hover:text-[var(--cavil-white)]"
-        >
-          <svg
-            width="13"
-            height="13"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <path
-              d="M10 3.5L5.5 8L10 12.5"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="square"
-            />
-          </svg>
-          Overview
-        </Link>
-      </div>
-    </div>
-  );
+  const topTitle = activeDecision?.title || getStageTitle(activeStage);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--cavil-black)] text-[var(--cavil-white)]">
-      {/* Top workspace bar */}
-      <header className="sticky top-0 z-30 border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]/95 backdrop-blur-sm">
-        <div className="flex items-center justify-between gap-3 px-4 py-3 lg:px-6">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((prev) => !prev)}
-              aria-expanded={sidebarOpen}
-              aria-controls="workspace-sidebar"
-              aria-label={
-                sidebarOpen
-                  ? "Close investigation sidebar"
-                  : "Open investigation sidebar"
-              }
-              className="inline-flex h-9 w-9 items-center justify-center rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-dark-hover)] lg:hidden"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                {sidebarOpen ? (
-                  <path
-                    d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="square"
-                  />
-                ) : (
-                  <path
-                    d="M2.5 4.5H13.5M2.5 8H13.5M2.5 11.5H13.5"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="square"
-                  />
-                )}
-              </svg>
-            </button>
+    <div className="cavil-workspace flex min-h-screen flex-col overflow-x-clip">
+      {/* Subtle 3D Ambient Orb in background */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed right-[-6rem] top-16 z-0 opacity-60 lg:right-10 lg:top-20"
+      >
+        <AmbientOrb size="lg" />
+      </div>
 
+      {/* Compact Floating Top Bar */}
+      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5 sm:pt-4">
+        <div className="ws-glass-panel mx-auto flex max-w-[1520px] items-center justify-between gap-3 px-3.5 py-2.5 sm:px-5">
+          <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/"
-              className="text-[var(--cavil-white)] transition-opacity hover:opacity-85"
+              className="shrink-0 text-[var(--ws-ink)] transition-opacity hover:opacity-80"
               aria-label="CAVIL home"
             >
               <CavilMark />
@@ -580,33 +434,54 @@ export function WorkspaceShell({
 
             <span
               aria-hidden="true"
-              className="hidden h-4 w-px bg-[var(--cavil-dark-line)] sm:inline-block"
+              className="hidden h-4 w-px bg-[var(--ws-line-strong)] sm:inline-block"
             />
-            <span className="hidden font-mono text-xs text-[var(--cavil-dark-muted)] sm:inline-block">
-              Decision Workspace
-            </span>
+
+            <div className="hidden min-w-0 flex-col sm:flex">
+              <span className="truncate text-xs font-medium text-[var(--ws-ink)]">
+                {topTitle}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
             <span
               role="status"
               aria-live="polite"
               aria-label={statusPill.label}
-              className="inline-flex max-w-[108px] items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-surface)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--cavil-white)] sm:max-w-none sm:px-3 sm:text-xs"
+              className="ws-pill max-w-[120px] sm:max-w-none"
             >
               <span
                 aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${getStatusDotClass(statusPill.tone)}`}
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${getStatusDotClass(statusPill.tone)}`}
               />
-              <span className="truncate whitespace-nowrap">{statusPill.label}</span>
+              <span className="truncate whitespace-nowrap text-[11px] sm:text-xs">
+                {statusPill.label}
+              </span>
             </span>
+
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Open investigation history"
+              aria-expanded={historyOpen}
+              className="ws-btn-secondary px-2.5 py-1.5 text-xs sm:px-3"
+            >
+              <HistoryIcon />
+              <span className="hidden md:inline">History</span>
+              {decisions.length > 0 && (
+                <span className="rounded-full bg-[var(--ws-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--ws-accent-hover)]">
+                  {decisions.length}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
               onClick={handleNewClick}
               aria-label="Start a new investigation"
               title="New Investigation"
-              className="inline-flex min-h-9 min-w-9 items-center justify-center gap-1.5 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] sm:min-w-0 sm:px-3.5 sm:py-2"
+              className="ws-btn-primary px-3 py-1.5 text-xs sm:px-3.5"
             >
               <svg
                 width="13"
@@ -619,78 +494,470 @@ export function WorkspaceShell({
                   d="M8 3V13M3 8H13"
                   stroke="currentColor"
                   strokeWidth="1.6"
-                  strokeLinecap="square"
+                  strokeLinecap="round"
                 />
               </svg>
               <span className="hidden sm:inline">New Investigation</span>
             </button>
           </div>
         </div>
+
+        {/* Lightweight Contextual Horizontal Stage Stepper */}
+        {activeDecisionId && (
+          <nav
+            aria-label="Investigation stages"
+            className="mx-auto mt-2.5 max-w-[1520px] overflow-x-auto pb-1"
+          >
+            <ol className="ws-glass-card inline-flex min-w-full items-center gap-1.5 px-2.5 py-1.5 sm:min-w-0">
+              {stages.map((stage, index) => {
+                const isLocked = !stage.unlocked;
+                const isActive = stage.isActive;
+                const baseChipClass = isActive
+                  ? "bg-[var(--ws-accent)] text-white shadow-sm"
+                  : isLocked
+                    ? "bg-transparent text-[var(--ws-muted)]/70 cursor-not-allowed"
+                    : "bg-white/60 text-[var(--ws-ink)] hover:bg-white hover:text-[var(--ws-accent-hover)]";
+
+                const chipContent = (
+                  <span className="flex items-center gap-2 whitespace-nowrap">
+                    <span
+                      className={`font-mono text-[10px] ${
+                        isActive ? "text-white/85" : "text-[var(--ws-muted)]"
+                      }`}
+                    >
+                      {stage.step}
+                    </span>
+                    <span className="text-xs font-medium">{stage.label}</span>
+                    {isLocked && (
+                      <span
+                        title={stage.blocked_reason ?? "Confirm brief to unlock"}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--ws-line)] bg-white/60 px-1.5 py-0.5 text-[10px] text-[var(--ws-muted)]"
+                      >
+                        <svg
+                          width="10"
+                          height="10"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="3.5"
+                            y="7"
+                            width="9"
+                            height="6.5"
+                            rx="1.5"
+                            stroke="currentColor"
+                            strokeWidth="1.4"
+                          />
+                          <path
+                            d="M5.5 7V5.2A2.5 2.5 0 0 1 10.5 5.2V7"
+                            stroke="currentColor"
+                            strokeWidth="1.4"
+                          />
+                        </svg>
+                        <span className="sr-only">
+                          {stage.blocked_reason ?? "Confirm brief to unlock"}
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                );
+
+                return (
+                  <React.Fragment key={stage.stage_key}>
+                    <li className="shrink-0">
+                      {stage.href && !isLocked ? (
+                        <Link
+                          href={stage.href}
+                          aria-current={isActive ? "step" : undefined}
+                          className={`inline-flex items-center rounded-[var(--ws-radius-sm)] px-2.5 py-1.5 transition-colors ${baseChipClass}`}
+                        >
+                          {chipContent}
+                        </Link>
+                      ) : (
+                        <span
+                          aria-disabled={isLocked ? "true" : undefined}
+                          title={
+                            isLocked
+                              ? (stage.blocked_reason ?? "Confirm brief to unlock")
+                              : stage.label
+                          }
+                          className={`inline-flex items-center rounded-[var(--ws-radius-sm)] px-2.5 py-1.5 ${baseChipClass}`}
+                        >
+                          {chipContent}
+                        </span>
+                      )}
+                    </li>
+                    {index < stages.length - 1 && (
+                      <li
+                        aria-hidden="true"
+                        className="h-3.5 w-px shrink-0 bg-[var(--ws-line)]"
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </ol>
+          </nav>
+        )}
       </header>
 
-      {/* Workspace body */}
-      <div className="relative flex flex-1">
-        {/* Desktop persistent sidebar */}
+      {/* Workspace Body with Floating Navigation Rail */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1520px] flex-1 gap-4 px-3 pb-24 pt-3 sm:px-5 lg:pb-8">
+        {/* Desktop Compact Floating Navigation Rail (64px -> 224px) */}
         <aside
-          aria-label="Investigation navigation"
-          className="hidden w-72 shrink-0 border-r border-[var(--cavil-dark-line)] bg-[var(--cavil-black)] lg:block"
+          aria-label="Primary workspace navigation"
+          onMouseEnter={() => setRailHovered(true)}
+          onMouseLeave={() => setRailHovered(false)}
+          className="hidden shrink-0 lg:block"
         >
-          <div className="sticky top-[57px] h-[calc(100vh-57px)]">
-            {renderSidebarBody()}
+          <div
+            className={`ws-glass-panel sticky top-24 flex flex-col justify-between p-2 transition-[width] duration-200 ease-out ${
+              railExpanded ? "w-56" : "w-16"
+            }`}
+          >
+            <nav aria-label="Workspace sections" className="space-y-1">
+              {navItems.map((item) => (
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  title={!railExpanded ? item.label : undefined}
+                  aria-current={item.active ? "page" : undefined}
+                  className={`flex h-11 items-center gap-3 rounded-[var(--ws-radius-sm)] px-3 transition-colors ${
+                    item.active
+                      ? "bg-[var(--ws-accent)] text-white shadow-sm"
+                      : "text-[var(--ws-muted)] hover:bg-white/80 hover:text-[var(--ws-ink)]"
+                  }`}
+                >
+                  <span className="shrink-0">{item.icon}</span>
+                  <span
+                    className={`truncate text-xs font-medium transition-opacity duration-150 ${
+                      railExpanded ? "opacity-100" : "sr-only opacity-0"
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                </Link>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                title={!railExpanded ? "History" : undefined}
+                aria-expanded={historyOpen}
+                className={`flex h-11 w-full items-center gap-3 rounded-[var(--ws-radius-sm)] px-3 text-left transition-colors ${
+                  historyOpen
+                    ? "bg-[var(--ws-accent-soft)] text-[var(--ws-accent-hover)]"
+                    : "text-[var(--ws-muted)] hover:bg-white/80 hover:text-[var(--ws-ink)]"
+                }`}
+              >
+                <span className="shrink-0">
+                  <HistoryIcon />
+                </span>
+                <span
+                  className={`truncate text-xs font-medium transition-opacity duration-150 ${
+                    railExpanded ? "opacity-100" : "sr-only opacity-0"
+                  }`}
+                >
+                  History
+                </span>
+              </button>
+            </nav>
+
+            <div className="mt-3 border-t border-[var(--ws-line)] pt-2">
+              <button
+                type="button"
+                onClick={() => setRailPinned((prev) => !prev)}
+                aria-pressed={railPinned}
+                aria-label={railPinned ? "Collapse navigation rail" : "Pin navigation rail open"}
+                title={railPinned ? "Collapse rail" : "Pin rail open"}
+                className="flex h-9 w-full items-center gap-3 rounded-[var(--ws-radius-sm)] px-3 text-[var(--ws-muted)] transition-colors hover:bg-white/80 hover:text-[var(--ws-ink)]"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                  className={`shrink-0 transition-transform duration-200 ${
+                    railExpanded ? "rotate-180" : ""
+                  }`}
+                >
+                  <path
+                    d="M6 3.5L10.5 8L6 12.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <span
+                  className={`truncate text-[11px] font-medium ${
+                    railExpanded ? "opacity-100" : "sr-only opacity-0"
+                  }`}
+                >
+                  {railPinned ? "Collapse" : "Pin Sidebar"}
+                </span>
+              </button>
+            </div>
           </div>
         </aside>
 
-        {/* Mobile sidebar drawer */}
-        {sidebarOpen && (
-          <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div
-              onClick={() => setSidebarOpen(false)}
-              aria-hidden="true"
-              className="fixed inset-0 bg-black/70"
-            />
-            <aside
-              id="workspace-sidebar"
-              aria-label="Investigation navigation"
-              className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]"
-            >
-              <div className="flex items-center justify-between border-b border-[var(--cavil-dark-line)] px-4 py-3">
-                <span className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-dark-muted)]">
-                  Workspace
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen(false)}
-                  aria-label="Close sidebar"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line)] text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-hover)]"
-                >
-                  <svg
-                    width="14"
-                    height="14"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinecap="square"
-                    />
-                  </svg>
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto">
-                {renderSidebarBody()}
-              </div>
-            </aside>
-          </div>
-        )}
-
-        {/* Main content area */}
+        {/* Main Content Area */}
         <main className="relative flex min-w-0 flex-1 flex-col">
           {children}
         </main>
       </div>
+
+      {/* Mobile Floating Bottom Navigation */}
+      <nav
+        aria-label="Mobile workspace navigation"
+        className="fixed bottom-3 left-3 right-3 z-30 lg:hidden"
+      >
+        <div className="ws-glass-panel mx-auto flex max-w-md items-center justify-around px-2 py-1.5">
+          {navItems.map((item) => (
+            <Link
+              key={item.key}
+              href={item.href}
+              aria-current={item.active ? "page" : undefined}
+              className={`flex flex-col items-center gap-0.5 rounded-[var(--ws-radius-sm)] px-2.5 py-1.5 text-[10px] font-medium transition-colors ${
+                item.active
+                  ? "bg-[var(--ws-accent)] text-white"
+                  : "text-[var(--ws-muted)] hover:text-[var(--ws-ink)]"
+              }`}
+            >
+              {item.icon}
+              <span className="max-w-[64px] truncate">{item.label.split(" ")[0]}</span>
+            </Link>
+          ))}
+          <button
+            type="button"
+            onClick={() => setHistoryOpen(true)}
+            aria-expanded={historyOpen}
+            className="flex flex-col items-center gap-0.5 rounded-[var(--ws-radius-sm)] px-2.5 py-1.5 text-[10px] font-medium text-[var(--ws-muted)] transition-colors hover:text-[var(--ws-ink)]"
+          >
+            <HistoryIcon />
+            <span>History</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Searchable History Drawer */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="history-drawer-title"
+        >
+          <div
+            onClick={() => setHistoryOpen(false)}
+            aria-hidden="true"
+            className="fixed inset-0 bg-[#161b26]/20 backdrop-blur-[2px]"
+          />
+
+          <aside className="ws-glass-panel relative z-10 m-3 flex h-[calc(100vh-1.5rem)] w-full max-w-md flex-col overflow-hidden p-5">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--ws-line)] pb-4">
+              <div>
+                <p className="ws-label">Saved Decisions</p>
+                <h2
+                  id="history-drawer-title"
+                  className="ws-display mt-1 text-xl font-normal"
+                >
+                  Investigation History
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close history drawer"
+                className="ws-btn-secondary h-9 w-9 p-0"
+              >
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            {/* Search Input */}
+            <div className="mt-4">
+              <label htmlFor="workspace-history-search" className="sr-only">
+                Search saved investigations
+              </label>
+              <div className="ws-neu-inset flex items-center gap-2 px-3 py-2">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                  className="shrink-0 text-[var(--ws-muted)]"
+                >
+                  <circle
+                    cx="9"
+                    cy="9"
+                    r="5.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                  <path
+                    d="M13.2 13.2L16.5 16.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <input
+                  id="workspace-history-search"
+                  type="search"
+                  value={historyQuery}
+                  onChange={(event) => setHistoryQuery(event.target.value)}
+                  placeholder="Search by title or ID..."
+                  className="w-full bg-transparent text-xs text-[var(--ws-ink)] placeholder:text-[var(--ws-muted)] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Decision List */}
+            <div className="mt-4 flex-1 space-y-2.5 overflow-y-auto pr-1">
+              {decisionsLoading && (
+                <div className="ws-glass-card p-4 text-xs text-[var(--ws-muted)]">
+                  Loading saved investigations...
+                </div>
+              )}
+
+              {!decisionsLoading && decisionsError && (
+                <div className="ws-glass-card space-y-3 p-4">
+                  <p className="text-xs text-[var(--ws-ink)]">{decisionsError}</p>
+                  <button
+                    type="button"
+                    onClick={onRetryDecisions}
+                    className="ws-btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+
+              {!decisionsLoading && !decisionsError && decisions.length === 0 && (
+                <div className="ws-glass-card p-5 text-center">
+                  <p className="text-xs font-medium text-[var(--ws-ink)]">
+                    No saved investigations yet
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--ws-muted)]">
+                    Start a new investigation to capture a decision brief and track evidence.
+                  </p>
+                </div>
+              )}
+
+              {!decisionsLoading &&
+                !decisionsError &&
+                decisions.length > 0 &&
+                filteredDecisions.length === 0 && (
+                  <div className="ws-glass-card p-4 text-xs text-[var(--ws-muted)]">
+                    No investigations match &ldquo;{historyQuery}&rdquo;.
+                  </div>
+                )}
+
+              {!decisionsLoading &&
+                !decisionsError &&
+                filteredDecisions.map((item) => {
+                  const isCurrent = item.decision_id === activeDecisionId;
+                  const isConfirming = confirmDeleteId === item.decision_id;
+                  const isDeleting = deletingDecisionId === item.decision_id;
+
+                  return (
+                    <div
+                      key={item.decision_id}
+                      className={`ws-glass-card p-3.5 transition-colors ${
+                        isCurrent
+                          ? "border-[var(--ws-accent)]/45 bg-white/95"
+                          : "hover:bg-white/90"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectItem(item.decision_id)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <p className="truncate text-xs font-semibold text-[var(--ws-ink)]">
+                            {item.title || "Untitled Investigation"}
+                          </p>
+                          <p className="mt-1 font-mono text-[10px] text-[var(--ws-muted)]">
+                            {item.decision_id}
+                          </p>
+                        </button>
+
+                        <span
+                          className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${getSummaryStatusClass(
+                            item.status,
+                          )}`}
+                        >
+                          {getSummaryStatusLabel(item.status)}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--ws-line)] pt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectItem(item.decision_id)}
+                          className="text-[11px] font-medium text-[var(--ws-accent)] hover:text-[var(--ws-accent-hover)]"
+                        >
+                          {isCurrent ? "Current investigation" : "Open investigation"}
+                        </button>
+
+                        {!isConfirming ? (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(item.decision_id)}
+                            disabled={isDeleting}
+                            className="text-[11px] text-[var(--ws-muted)] hover:text-[var(--ws-ink)] disabled:opacity-50"
+                          >
+                            Delete
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfirmDeleteId(null);
+                                void onDeleteDecision(item.decision_id);
+                              }}
+                              disabled={isDeleting}
+                              className="text-[11px] font-semibold text-[var(--ws-accent-hover)] hover:underline disabled:opacity-50"
+                            >
+                              {isDeleting ? "Deleting..." : "Confirm"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              disabled={isDeleting}
+                              className="text-[11px] text-[var(--ws-muted)] hover:text-[var(--ws-ink)]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

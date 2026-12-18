@@ -1,6 +1,6 @@
 import React, { Suspense } from "react";
 import type { Metadata } from "next";
-import { DecisionChatWorkspace } from "@/components/chat/DecisionChatWorkspace";
+import { DecisionBriefWorkspace } from "@/components/brief/DecisionBriefWorkspace";
 
 export const metadata: Metadata = {
   title: "Decision Brief — CAVIL",
@@ -14,15 +14,13 @@ interface DecisionPageProps {
 
 async function DecisionWorkspaceLoader({ params }: DecisionPageProps) {
   const { id } = await params;
-  return <DecisionChatWorkspace key={id} initialDecisionId={id} />;
+  return <DecisionBriefWorkspace key={id} decisionId={id} />;
 }
 
 function DecisionWorkspaceFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--cavil-black)] text-[var(--cavil-white)]">
-      <p className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-dark-muted)]">
-        Loading Decision Brief...
-      </p>
+    <div className="cavil-workspace flex min-h-screen items-center justify-center bg-[var(--ws-bg)] text-[var(--ws-ink)]">
+      <p className="ws-label">Loading Decision Brief...</p>
     </div>
   );
 }

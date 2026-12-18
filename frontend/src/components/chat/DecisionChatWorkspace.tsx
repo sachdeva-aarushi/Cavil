@@ -1,36 +1,24 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { WireframeWave } from "@/components/brand/WireframeWave";
-import {
-  DecisionBriefPanel,
-  type ResearchGateResult,
-} from "@/components/brief/DecisionBriefPanel";
-import { HypothesisBoard } from "@/components/decision/HypothesisBoard";
-import { ResearchRunPanel } from "@/components/decision/ResearchRunPanel";
+import { AmbientOrb } from "@/components/workspace/AmbientOrb";
 import {
   WorkspaceShell,
   type WorkspaceStatusPill,
 } from "@/components/workspace/WorkspaceShell";
 import {
   ApiClientError,
-  confirmDecision,
   createDecision,
   deleteDecision,
   getDecision,
   listDecisionInvestigations,
   listDecisions,
-  restartDecision,
   sendDecisionMessage,
-  triggerInvestigationGate,
-  updateDecision,
 } from "@/lib/api/decisions";
-import {
-  listInvestigationResearchRuns,
-  startResearchRun,
-} from "@/lib/api/research";
+import { getEvidenceMatrix } from "@/lib/api/evidence";
+import { listExperiments } from "@/lib/api/experiments";
 import {
   DECISION_TYPE_OPTIONS,
   formatFieldLabel,
@@ -38,41 +26,40 @@ import {
   type DecisionDetailResponse,
   type DecisionSummaryItem,
   type DecisionType,
+  type HypothesisItem,
   type InvestigationResponse,
-  type UpdateDecisionPayload,
 } from "@/types/decision";
-import type { ResearchRunResponse } from "@/types/research";
+import type { EvidenceItem, EvidenceMatrixResponse } from "@/types/evidence";
+import type { ExperimentSummary } from "@/types/experiment";
 
 interface DecisionChatWorkspaceProps {
   initialDecisionId?: string | null;
 }
 
-const SUGGESTED_PROMPTS = [
-  {
-    title: "AI Incident Remediation",
-    decisionType: "feature_rollout" as DecisionType,
-    prompt:
-      "We are Northstar Deploy, a B2B SaaS incident-management platform. Should we build automated AI incident remediation for mid-market DevOps teams to reduce mean time to resolution by 30%, or start with human-approved runbook drafts? Constraints: 2 engineers for 6 weeks, SOC2 approval audit trail required.",
-  },
-  {
-    title: "Self-Serve Enterprise Audit",
-    decisionType: "feature_rollout" as DecisionType,
-    prompt:
-      "Test whether our support tickets and competitor docs justify building self-serve SOC2 export workflows this quarter for compliance-conscious SaaS buyers.",
-  },
-  {
-    title: "Usage-Based Pricing Shift",
-    decisionType: "pricing_packaging" as DecisionType,
-    prompt:
-      "Challenge the assumption that seat-based mid-market accounts want usage-based billing for automated alert triage.",
-  },
-  {
-    title: "Disconfirming Competitor Check",
-    decisionType: "workflow_change" as DecisionType,
-    prompt:
-      "What evidence would disconfirm demand for an in-app incident postmortem generator compared to existing GitHub workflows?",
-  },
-] as const;
+interface StageChip {
+  label: string;
+  href: string;
+}
+
+interface AnalyticalChatEntry {
+  id: string;
+  role: "founder" | "cavil";
+  content: string;
+  details?: string[];
+  chips?: StageChip[];
+  created_at: string;
+}
+
+const SUGGESTED_ANALYTICAL_PROMPTS: ReadonlyArray<string> = [
+  "What are the biggest assumptions behind my current feature decision?",
+  "Which hypotheses have the weakest supporting evidence?",
+  "What evidence contradicts our proposed direction?",
+  "What are the most consequential unknowns?",
+  "What experiment would help us resolve the biggest uncertainty?",
+];
+
+const ANALYTICAL_KEYWORDS =
+  /\b(assumptions?|hypothes[ei]s|weakest|contradicts?|contradiction|unknowns?|experiment|uncertainty)\b/i;
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -111,7 +98,7 @@ function deriveStatusPill(params: {
     return { label: "Reconnecting", tone: "offline" };
   }
   if (!detail) {
-    return { label: "Ready · New Brief", tone: "idle" };
+    return { label: "Talk to CAVIL", tone: "idle" };
   }
   switch (detail.status) {
     case "confirmed":
@@ -122,6 +109,244 @@ function deriveStatusPill(params: {
     default:
       return { label: "Draft · Intake", tone: "draft" };
   }
+}
+
+function effectiveRelation(item: EvidenceItem): string {
+  return item.human_relation ?? item.relation_suggestion;
+}
+
+function resolveRiskImpact(h: HypothesisItem): string {
+  return h.risk?.impact_if_false ?? h.risk_assessment?.impact_if_false ?? "unknown";
+}
+
+function resolveRiskUncertainty(h: HypothesisItem): string {
+  return (
+    h.risk?.evidence_uncertainty ??
+    h.risk_assessment?.evidence_uncertainty ??
+    "unknown"
+  );
+}
+
+function synthesizeAnalyticalAnswer(params: {
+  question: string;
+  decisionId: string;
+  detail: DecisionDetailResponse;
+  investigations: InvestigationResponse[];
+  matrix: EvidenceMatrixResponse | null;
+  experiments: ExperimentSummary[];
+}): { content: string; details: string[]; chips: StageChip[] } {
+  const { question, decisionId, detail, investigations, matrix, experiments } =
+    params;
+  const q = question.toLowerCase();
+  const latestInv = investigations[0] ?? null;
+  const hypotheses = latestInv?.hypotheses ?? [];
+  const groups = matrix?.hypothesis_groups ?? [];
+  const allEvidence =
+    matrix?.items && matrix.items.length > 0
+      ? matrix.items
+      : groups.flatMap((g) => g.items ?? []);
+
+  const briefChip: StageChip = {
+    label: "Open Decision Brief",
+    href: `/decisions/${decisionId}`,
+  };
+  const hypChip: StageChip = {
+    label: "Open Hypotheses",
+    href: `/decisions/${decisionId}/hypotheses`,
+  };
+  const evidenceChip: StageChip = {
+    label: "Open Evidence Matrix",
+    href: `/decisions/${decisionId}/evidence`,
+  };
+  const expChip: StageChip = {
+    label: "Open Experiment",
+    href: `/decisions/${decisionId}/experiment`,
+  };
+
+  if (q.includes("experiment") || q.includes("resolve the biggest uncertainty")) {
+    if (experiments.length === 0) {
+      return {
+        content: detail.research_gate.research_unlocked
+          ? "No experiment has been compiled yet for this investigation. Compile an experiment from the Experiment stage after reviewing hypotheses and evidence."
+          : "The Decision Brief is not confirmed yet, so hypothesis decomposition and experiment compilation are still locked.",
+        details: [
+          `Brief status: ${detail.status}`,
+          latestInv
+            ? `Latest investigation: ${latestInv.investigation_id} (${hypotheses.length} hypotheses)`
+            : "No hypothesis decomposition run recorded yet.",
+        ],
+        chips: detail.research_gate.research_unlocked
+          ? [expChip, evidenceChip, hypChip]
+          : [briefChip],
+      };
+    }
+
+    const exp = experiments[0];
+    const details = [
+      `Target hypothesis: ${exp.hypothesis_id}`,
+      `Evidence status: ${exp.evidence_status}`,
+      `Primary metric: ${exp.primary_metric?.name || "Not specified"}`,
+      `Approval status: ${exp.status}`,
+    ];
+    return {
+      content: `Latest compiled experiment (${exp.experiment_id}) targets: "${exp.decision_question}". Status is "${exp.status}" (evidence: ${exp.evidence_status}).`,
+      details,
+      chips: [expChip, evidenceChip],
+    };
+  }
+
+  if (q.includes("contradict")) {
+    if (!matrix || allEvidence.length === 0) {
+      return {
+        content:
+          "No verified evidence items are stored in the Evidence Matrix yet, so CAVIL cannot report contradicting passages.",
+        details: [
+          latestInv
+            ? `Investigation ${latestInv.investigation_id} exists with ${hypotheses.length} hypotheses.`
+            : "Hypothesis decomposition has not run yet.",
+          "Run research and sync the Evidence Matrix to inspect contradicting passages.",
+        ],
+        chips: detail.research_gate.research_unlocked
+          ? [hypChip, evidenceChip]
+          : [briefChip],
+      };
+    }
+
+    const contradicting = allEvidence.filter(
+      (item) => effectiveRelation(item) === "contradicts",
+    );
+    if (contradicting.length === 0) {
+      return {
+        content: `Across ${allEvidence.length} evidence items in the matrix, none are currently classified as "contradicts". Review qualifying or unverified items to check for subtle counter-signals.`,
+        details: groups.map(
+          (g) =>
+            `${g.hypothesis_id}: ${g.supporting_count ?? 0} supporting, ${g.disconfirming_count ?? 0} disconfirming, ${g.unresolved_count ?? 0} unresolved`,
+        ),
+        chips: [evidenceChip, hypChip],
+      };
+    }
+
+    return {
+      content: `Found ${contradicting.length} contradicting evidence ${contradicting.length === 1 ? "item" : "items"} across your Evidence Matrix:`,
+      details: contradicting.slice(0, 6).map(
+        (item) =>
+          `[${item.hypothesis_id}] ${item.source_name} (${item.locator}): "${item.excerpt.slice(0, 180)}${item.excerpt.length > 180 ? "..." : ""}"`,
+      ),
+      chips: [evidenceChip, hypChip],
+    };
+  }
+
+  if (q.includes("weakest") || (q.includes("hypothes") && !q.includes("assumption"))) {
+    if (hypotheses.length === 0) {
+      return {
+        content: detail.research_gate.research_unlocked
+          ? "No hypotheses have been decomposed yet. Open the Hypotheses stage to run decision interpretation and decomposition."
+          : "Confirm the Decision Brief first to unlock hypothesis decomposition.",
+        details: [
+          `Decision ID: ${decisionId}`,
+          `Missing required brief fields: ${detail.missing_fields.filter((f) => f.severity === "required").length}`,
+        ],
+        chips: detail.research_gate.research_unlocked ? [hypChip] : [briefChip],
+      };
+    }
+
+    if (!matrix || groups.length === 0) {
+      return {
+        content: `${hypotheses.length} hypotheses have been generated, but the Evidence Matrix has not been populated yet. Hypotheses with high uncertainty or high impact if false need research first:`,
+        details: hypotheses.map(
+          (h) =>
+            `${h.hypothesis_id} (Impact: ${resolveRiskImpact(h)}, Uncertainty: ${resolveRiskUncertainty(h)}): ${h.statement}`,
+        ),
+        chips: [hypChip, evidenceChip],
+      };
+    }
+
+    const sortedGroups = [...groups].sort(
+      (a, b) => (a.supporting_count ?? 0) - (b.supporting_count ?? 0),
+    );
+    return {
+      content: `Ranked ${sortedGroups.length} hypotheses from fewest supporting items to most:`,
+      details: sortedGroups.map(
+        (g) =>
+          `${g.hypothesis_id}: ${g.supporting_count ?? 0} supporting, ${g.disconfirming_count ?? 0} disconfirming, ${g.unresolved_count ?? 0} unresolved — ${g.statement}`,
+      ),
+      chips: [evidenceChip, hypChip],
+    };
+  }
+
+  if (q.includes("unknown")) {
+    const details: string[] = [];
+    for (const mf of detail.missing_fields) {
+      details.push(
+        `Brief gap (${mf.severity}): ${mf.label} — ${mf.reason}`,
+      );
+    }
+    if (latestInv) {
+      for (const gap of latestInv.material_gaps) {
+        details.push(
+          `Material gap (${gap.severity}): ${gap.description} — ${gap.why_it_matters}`,
+        );
+      }
+      for (const h of hypotheses) {
+        if (h.uncertainty) {
+          details.push(`${h.hypothesis_id} uncertainty: ${h.uncertainty}`);
+        }
+      }
+    }
+    if (matrix) {
+      const unresolvedItems = allEvidence.filter(
+        (item) => item.review_status === "unresolved",
+      );
+      for (const u of unresolvedItems.slice(0, 5)) {
+        details.push(
+          `Unresolved evidence [${u.hypothesis_id}]: ${u.source_name} — ${u.excerpt.slice(0, 120)}`,
+        );
+      }
+    }
+
+    if (details.length === 0) {
+      return {
+        content:
+          "No explicit missing fields or unresolved unknowns are recorded yet. Run hypothesis decomposition and evidence sync to surface material gaps.",
+        details: [],
+        chips: [briefChip, hypChip, evidenceChip],
+      };
+    }
+
+    return {
+      content: `Identified ${details.length} recorded gaps and unknowns across your Decision Brief, investigation, and Evidence Matrix:`,
+      details,
+      chips: latestInv ? [briefChip, hypChip, evidenceChip] : [briefChip],
+    };
+  }
+
+  // Default: assumptions
+  const keyAssumptions = latestInv?.normalized_brief?.key_assumptions ?? [];
+  if (keyAssumptions.length === 0 && hypotheses.length === 0) {
+    return {
+      content: detail.research_gate.research_unlocked
+        ? "Your Decision Brief is confirmed, but hypothesis decomposition has not run yet to extract formal assumptions."
+        : "Your Decision Brief is still in intake. Confirming the brief unlocks hypothesis decomposition and assumption extraction.",
+      details: detail.missing_fields.map(
+        (f) => `Open brief gap: ${f.label} (${f.severity})`,
+      ),
+      chips: detail.research_gate.research_unlocked ? [hypChip, briefChip] : [briefChip],
+    };
+  }
+
+  const assumptionLines = [
+    ...keyAssumptions.map((a, idx) => `Assumption ${idx + 1}: ${a}`),
+    ...hypotheses.map(
+      (h) =>
+        `${h.hypothesis_id} (${resolveRiskImpact(h)} impact if false): ${h.statement} — Falsifier: ${h.falsifier}`,
+    ),
+  ];
+
+  return {
+    content: `Extracted ${keyAssumptions.length} key assumptions and ${hypotheses.length} falsifiable hypotheses from investigation ${latestInv?.investigation_id ?? ""}:`,
+    details: assumptionLines,
+    chips: [hypChip, briefChip, evidenceChip],
+  };
 }
 
 export function DecisionChatWorkspace({
@@ -142,49 +367,26 @@ export function DecisionChatWorkspace({
   );
   const [detailError, setDetailError] = useState<string | null>(null);
 
-  const [newPromptInput, setNewPromptInput] = useState("");
+  const [composerInput, setComposerInput] = useState("");
   const [selectedDecisionType, setSelectedDecisionType] =
     useState<DecisionType>("feature_rollout");
-  const [intakeValidationError, setIntakeValidationError] = useState<
-    string | null
-  >(null);
-  const [isCreating, setIsCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-
-  const [replyInput, setReplyInput] = useState("");
   const [targetField, setTargetField] = useState<BriefFieldKey | null>(null);
-  const [replyValidationError, setReplyValidationError] = useState<
-    string | null
-  >(null);
-  const [isSendingReply, setIsSendingReply] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
 
-  const [isSavingEdit, setIsSavingEdit] = useState(false);
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [isRestarting, setIsRestarting] = useState(false);
-  const [isTestingGate, setIsTestingGate] = useState(false);
+  const [analyticalEntries, setAnalyticalEntries] = useState<
+    AnalyticalChatEntry[]
+  >([]);
+  const [expandedMessages, setExpandedMessages] = useState<
+    Record<string, boolean>
+  >({});
   const [deletingDecisionId, setDeletingDecisionId] = useState<string | null>(
     null,
   );
-  const [briefActionError, setBriefActionError] = useState<string | null>(null);
-  const [gateResult, setGateResult] = useState<ResearchGateResult | null>(null);
-  const [investigation, setInvestigation] =
-    useState<InvestigationResponse | null>(null);
-  const [investigationLoading, setInvestigationLoading] = useState(false);
-  const [investigationError, setInvestigationError] = useState<string | null>(
-    null,
-  );
-  const [researchRun, setResearchRun] = useState<ResearchRunResponse | null>(
-    null,
-  );
-  const [researchLoading, setResearchLoading] = useState(false);
-  const [researchStarting, setResearchStarting] = useState(false);
-  const [researchError, setResearchError] = useState<string | null>(null);
 
-  const [mobileTab, setMobileTab] = useState<"chat" | "brief">("chat");
-
-  const intakeInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const replyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const fetchDecisionList = useCallback(async () => {
@@ -200,54 +402,22 @@ export function DecisionChatWorkspace({
     }
   }, []);
 
-  const fetchExistingInvestigations = useCallback(async (decisionId: string) => {
-    setInvestigationLoading(true);
-    setInvestigationError(null);
+  const fetchDecisionDetail = useCallback(async (decisionId: string) => {
+    setDetailLoading(true);
+    setDetailError(null);
     try {
-      const listRes = await listDecisionInvestigations(decisionId);
-      if (listRes.items.length > 0) {
-        setInvestigation(listRes.items[0]);
-      } else {
-        setInvestigation(null);
-      }
-    } catch {
-      // Non-fatal on initial load: user can still trigger interpretation manually.
+      const data = await getDecision(decisionId);
+      setDetail(data);
+    } catch (err) {
+      setDetailError(getErrorMessage(err));
     } finally {
-      setInvestigationLoading(false);
+      setDetailLoading(false);
     }
   }, []);
 
-  const fetchDecisionDetail = useCallback(
-    async (decisionId: string) => {
-      setDetailLoading(true);
-      setDetailError(null);
-      setBriefActionError(null);
-      setGateResult(null);
-      setTargetField(null);
-      setInvestigation(null);
-      setInvestigationError(null);
-      setResearchRun(null);
-      setResearchError(null);
-      try {
-        const response = await getDecision(decisionId);
-        setActiveDecisionId(response.decision_id);
-        setDetail(response);
-        if (response.status === "confirmed") {
-          void fetchExistingInvestigations(response.decision_id);
-        }
-      } catch (err) {
-        setDetail(null);
-        setDetailError(getErrorMessage(err));
-      } finally {
-        setDetailLoading(false);
-      }
-    },
-    [fetchExistingInvestigations],
-  );
-
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    async function loadList() {
       try {
         const response = await listDecisions();
         if (!cancelled) {
@@ -263,31 +433,24 @@ export function DecisionChatWorkspace({
           setDecisionsLoading(false);
         }
       }
-    })();
-
+    }
+    void loadList();
     return () => {
       cancelled = true;
     };
   }, []);
 
   useEffect(() => {
-    if (!initialDecisionId) return;
     let cancelled = false;
-
-    (async () => {
+    async function loadDetail(id: string) {
       try {
-        const response = await getDecision(initialDecisionId);
+        const data = await getDecision(id);
         if (!cancelled) {
-          setActiveDecisionId(response.decision_id);
-          setDetail(response);
+          setDetail(data);
           setDetailError(null);
-          if (response.status === "confirmed") {
-            void fetchExistingInvestigations(response.decision_id);
-          }
         }
       } catch (err) {
         if (!cancelled) {
-          setDetail(null);
           setDetailError(getErrorMessage(err));
         }
       } finally {
@@ -295,343 +458,220 @@ export function DecisionChatWorkspace({
           setDetailLoading(false);
         }
       }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [initialDecisionId, fetchExistingInvestigations]);
-
-  useEffect(() => {
-    const investigationId = investigation?.investigation_id;
-    if (!investigationId) {
-      return;
     }
-
-    let cancelled = false;
-
-    (async () => {
-      setResearchLoading(true);
-      setResearchError(null);
-      try {
-        const res = await listInvestigationResearchRuns(investigationId);
-        if (!cancelled) {
-          setResearchRun(res.items.length > 0 ? res.items[0] : null);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setResearchError(getErrorMessage(err));
-        }
-      } finally {
-        if (!cancelled) {
-          setResearchLoading(false);
-        }
-      }
-    })();
-
+    if (activeDecisionId) {
+      void loadDetail(activeDecisionId);
+    }
     return () => {
       cancelled = true;
     };
-  }, [investigation?.investigation_id]);
+  }, [activeDecisionId]);
+
+  const combinedMessages = useMemo(() => {
+    const persisted = (detail?.messages ?? []).map((msg) => ({
+      id: msg.message_id,
+      role: msg.role,
+      content: msg.content,
+      created_at: msg.created_at,
+      extracted_fields: msg.extracted_fields,
+      asked_fields: msg.asked_fields,
+      details: undefined as string[] | undefined,
+      chips: undefined as StageChip[] | undefined,
+    }));
+
+    const merged = [
+      ...persisted,
+      ...analyticalEntries.map((entry) => ({
+        id: entry.id,
+        role: entry.role,
+        content: entry.content,
+        created_at: entry.created_at,
+        extracted_fields: [] as BriefFieldKey[],
+        asked_fields: [] as BriefFieldKey[],
+        details: entry.details,
+        chips: entry.chips,
+      })),
+    ];
+
+    return merged.sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+    );
+  }, [detail?.messages, analyticalEntries]);
 
   useEffect(() => {
-    if (detail?.messages.length) {
+    if (combinedMessages.length > 0) {
       messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [detail?.messages.length]);
+  }, [combinedMessages.length]);
 
-  const upsertSummaryFromDetail = (nextDetail: DecisionDetailResponse) => {
-    const missingRequiredCount = nextDetail.missing_fields.filter(
-      (item) => item.severity === "required",
-    ).length;
-
-    const summary: DecisionSummaryItem = {
-      decision_id: nextDetail.decision_id,
-      title: nextDetail.title,
-      status: nextDetail.status,
-      can_confirm: nextDetail.can_confirm,
-      research_unlocked: nextDetail.research_gate.research_unlocked,
-      missing_required_count: missingRequiredCount,
-      created_at: nextDetail.created_at,
-      updated_at: nextDetail.updated_at,
-    };
-
-    setDecisions((prev) => {
-      const remaining = prev.filter(
-        (item) => item.decision_id !== summary.decision_id,
-      );
-      return [summary, ...remaining];
-    });
-  };
-
-  const handleSelectSuggestedPrompt = (
-    prompt: string,
-    decisionType: DecisionType,
-  ) => {
-    setNewPromptInput(prompt);
-    setSelectedDecisionType(decisionType);
-    setIntakeValidationError(null);
-    setCreateError(null);
-    intakeInputRef.current?.focus();
-  };
-
-  const submitCreateDecision = async () => {
-    const trimmed = newPromptInput.trim();
-    if (trimmed.length < 10) {
-      setIntakeValidationError(
-        "Describe your product bet in at least a short sentence (10+ characters) so CAVIL can extract a Decision Brief.",
-      );
-      intakeInputRef.current?.focus();
-      return;
-    }
-
-    setIntakeValidationError(null);
-    setCreateError(null);
-    setIsCreating(true);
-
-    try {
-      const created = await createDecision({
-        initial_prompt: trimmed,
-        brief: { decision_type: selectedDecisionType },
-      });
-      setDetail(created);
-      setActiveDecisionId(created.decision_id);
-      setNewPromptInput("");
-      upsertSummaryFromDetail(created);
-      router.push(`/decisions/${created.decision_id}`);
-    } catch (err) {
-      setCreateError(getErrorMessage(err));
-    } finally {
-      setIsCreating(false);
-    }
-  };
-
-  const handleCreateSubmit = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
-    event.preventDefault();
-    await submitCreateDecision();
-  };
-
-  const submitReplyMessage = async () => {
-    if (!detail || isSendingReply) return;
-    const trimmed = replyInput.trim();
-    if (!trimmed) {
-      setReplyValidationError("Enter a response or update before sending.");
-      replyInputRef.current?.focus();
-      return;
-    }
-
-    const activeTargetField = targetField;
-
-    setReplyValidationError(null);
-    setSendError(null);
-    setBriefActionError(null);
-    setGateResult(null);
-    setIsSendingReply(true);
-
-    try {
-      const updated = await sendDecisionMessage(detail.decision_id, {
-        content: trimmed,
-        target_field: activeTargetField,
-      });
-      setDetail(updated);
-      setReplyInput("");
-      setTargetField(null);
-      upsertSummaryFromDetail(updated);
-    } catch (err) {
-      setSendError(getErrorMessage(err));
-    } finally {
-      setIsSendingReply(false);
-    }
-  };
-
-  const handleReplySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    await submitReplyMessage();
-  };
-
-  const handleSaveBriefEdit = async (
-    payload: UpdateDecisionPayload,
-  ): Promise<boolean> => {
-    if (!detail) return false;
-    setIsSavingEdit(true);
-    setBriefActionError(null);
-    setGateResult(null);
-
-    try {
-      const updated = await updateDecision(detail.decision_id, payload);
-      setDetail(updated);
-      upsertSummaryFromDetail(updated);
-      return true;
-    } catch (err) {
-      setBriefActionError(getErrorMessage(err));
-      return false;
-    } finally {
-      setIsSavingEdit(false);
-    }
-  };
-
-  const handleConfirmBrief = async () => {
-    if (!detail) return;
-    setIsConfirming(true);
-    setBriefActionError(null);
-    setGateResult(null);
-
-    try {
-      const updated = await confirmDecision(detail.decision_id);
-      setDetail(updated);
-      upsertSummaryFromDetail(updated);
-    } catch (err) {
-      setBriefActionError(getErrorMessage(err));
-    } finally {
-      setIsConfirming(false);
-    }
-  };
-
-  const handleRestartBrief = async () => {
-    if (!detail) return;
-    setIsRestarting(true);
-    setBriefActionError(null);
-    setGateResult(null);
-    setInvestigation(null);
-    setInvestigationError(null);
-    setResearchRun(null);
-    setResearchError(null);
-
-    try {
-      const updated = await restartDecision(detail.decision_id);
-      setDetail(updated);
-      setTargetField(null);
-      upsertSummaryFromDetail(updated);
-    } catch (err) {
-      setBriefActionError(getErrorMessage(err));
-    } finally {
-      setIsRestarting(false);
-    }
-  };
-
-  const handleTriggerResearchGate = async () => {
-    if (!detail) return;
-    setIsTestingGate(true);
-    setGateResult(null);
-    setInvestigationError(null);
-
-    try {
-      const res = await triggerInvestigationGate(detail.decision_id);
-      setInvestigation(res);
-      const isOpen =
-        res.research_unlocked ?? detail.research_gate.research_unlocked;
-      const summaryMessage =
-        res.message ??
-        `Generated ${res.hypotheses.length} falsifiable hypotheses (${res.investigation_id}).`;
-      setGateResult({
-        kind: isOpen ? "ready" : "blocked",
-        statusCode: 200,
-        message: summaryMessage,
-      });
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        const gateKind =
-          err.status === 501 && err.code === "HYPOTHESIS_ENGINE_PENDING"
-            ? "ready"
-            : err.status === 409
-              ? "blocked"
-              : "error";
-        setGateResult({
-          kind: gateKind,
-          statusCode: err.status,
-          message: err.message,
-        });
-        if (gateKind === "error") {
-          setInvestigationError(err.message);
-        }
-      } else {
-        const msg = getErrorMessage(err);
-        setGateResult({
-          kind: "error",
-          message: msg,
-        });
-        setInvestigationError(msg);
-      }
-    } finally {
-      setIsTestingGate(false);
-    }
-  };
-
-  const handleStartResearch = async () => {
-    if (!investigation?.investigation_id || researchStarting) return;
-    setResearchStarting(true);
-    setResearchError(null);
-    try {
-      const created = await startResearchRun(investigation.investigation_id, {});
-      setResearchRun(created);
-    } catch (err) {
-      setResearchError(getErrorMessage(err));
-    } finally {
-      setResearchStarting(false);
-    }
-  };
-
-  const handleNewInvestigation = () => {
+  const handleNewInvestigation = useCallback(() => {
     setActiveDecisionId(null);
     setDetail(null);
-    setDetailError(null);
-    setCreateError(null);
-    setSendError(null);
-    setBriefActionError(null);
-    setGateResult(null);
-    setInvestigation(null);
-    setInvestigationError(null);
-    setResearchRun(null);
-    setResearchError(null);
+    setAnalyticalEntries([]);
+    setComposerInput("");
     setTargetField(null);
-    setMobileTab("chat");
+    setSubmitError(null);
+    setValidationError(null);
+    router.push("/chat");
+  }, [router]);
 
-    if (initialDecisionId) {
-      router.push("/chat");
-    } else {
-      setTimeout(() => {
-        intakeInputRef.current?.focus();
-      }, 0);
-    }
-  };
+  const handleSelectDecision = useCallback(
+    (decisionId: string) => {
+      setActiveDecisionId(decisionId);
+      setDetailLoading(true);
+      setDetailError(null);
+      setAnalyticalEntries([]);
+      setTargetField(null);
+      setSubmitError(null);
+      setValidationError(null);
+      router.push(`/chat?id=${encodeURIComponent(decisionId)}`);
+    },
+    [router],
+  );
 
-  const handleSelectDecision = (decisionId: string) => {
-    setMobileTab("chat");
-    if (decisionId === activeDecisionId && detail) return;
-    router.push(`/decisions/${decisionId}`);
-  };
-
-  const handleDeleteDecision = async (decisionId: string) => {
-    setDeletingDecisionId(decisionId);
-    try {
-      await deleteDecision(decisionId);
-      setDecisions((prev) =>
-        prev.filter((item) => item.decision_id !== decisionId),
-      );
-      if (activeDecisionId === decisionId) {
-        handleNewInvestigation();
+  const handleDeleteDecision = useCallback(
+    async (decisionId: string) => {
+      setDeletingDecisionId(decisionId);
+      try {
+        await deleteDecision(decisionId);
+        setDecisions((prev) =>
+          prev.filter((item) => item.decision_id !== decisionId),
+        );
+        if (activeDecisionId === decisionId) {
+          handleNewInvestigation();
+        }
+      } catch (err) {
+        setSubmitError(getErrorMessage(err));
+      } finally {
+        setDeletingDecisionId(null);
       }
-    } catch (err) {
-      setBriefActionError(getErrorMessage(err));
-    } finally {
-      setDeletingDecisionId(null);
+    },
+    [activeDecisionId, handleNewInvestigation],
+  );
+
+  const submitPrompt = useCallback(
+    async (rawText: string) => {
+      const trimmed = rawText.trim();
+      if (!trimmed) {
+        setValidationError("Enter a question or decision description first.");
+        return;
+      }
+
+      setValidationError(null);
+      setSubmitError(null);
+      setLastFailedPrompt(null);
+      setIsSubmitting(true);
+
+      try {
+        if (!activeDecisionId || !detail) {
+          const created = await createDecision({
+            initial_prompt: trimmed,
+            brief: { decision_type: selectedDecisionType },
+          });
+          setDetail(created);
+          setActiveDecisionId(created.decision_id);
+          setComposerInput("");
+          void fetchDecisionList();
+          router.replace(`/chat?id=${encodeURIComponent(created.decision_id)}`);
+          return;
+        }
+
+        if (ANALYTICAL_KEYWORDS.test(trimmed) && !targetField) {
+          const userEntry: AnalyticalChatEntry = {
+            id: `local-user-${Date.now()}`,
+            role: "founder",
+            content: trimmed,
+            created_at: new Date().toISOString(),
+          };
+          setAnalyticalEntries((prev) => [...prev, userEntry]);
+          setComposerInput("");
+
+          const [invRes, matrixRes, expRes] = await Promise.allSettled([
+            listDecisionInvestigations(activeDecisionId),
+            getEvidenceMatrix(activeDecisionId),
+            listExperiments(activeDecisionId),
+          ]);
+
+          const investigations =
+            invRes.status === "fulfilled" ? invRes.value.items : [];
+          const matrix =
+            matrixRes.status === "fulfilled" ? matrixRes.value : null;
+          const experiments =
+            expRes.status === "fulfilled" ? expRes.value.items : [];
+
+          const synthesized = synthesizeAnalyticalAnswer({
+            question: trimmed,
+            decisionId: activeDecisionId,
+            detail,
+            investigations,
+            matrix,
+            experiments,
+          });
+
+          const cavilEntry: AnalyticalChatEntry = {
+            id: `local-cavil-${Date.now()}`,
+            role: "cavil",
+            content: synthesized.content,
+            details: synthesized.details,
+            chips: synthesized.chips,
+            created_at: new Date().toISOString(),
+          };
+          setAnalyticalEntries((prev) => [...prev, cavilEntry]);
+          return;
+        }
+
+        const updated = await sendDecisionMessage(activeDecisionId, {
+          content: trimmed,
+          target_field: targetField,
+        });
+        setDetail(updated);
+        setComposerInput("");
+        setTargetField(null);
+        void fetchDecisionList();
+      } catch (err) {
+        setSubmitError(getErrorMessage(err));
+        setLastFailedPrompt(trimmed);
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [
+      activeDecisionId,
+      detail,
+      fetchDecisionList,
+      router,
+      selectedDecisionType,
+      targetField,
+    ],
+  );
+
+  const handleFormSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    await submitPrompt(composerInput);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!isSubmitting) {
+        void submitPrompt(composerInput);
+      }
     }
   };
 
-  const handleFocusMissingField = (field: BriefFieldKey) => {
-    setTargetField(field);
-    setReplyValidationError(null);
-    setMobileTab("chat");
-    setTimeout(() => {
-      replyInputRef.current?.focus();
-    }, 0);
+  const handleSuggestedPromptClick = (promptText: string) => {
+    if (activeDecisionId && detail) {
+      void submitPrompt(promptText);
+    } else {
+      setComposerInput(promptText);
+      composerRef.current?.focus();
+    }
   };
 
-  const activeMissingFieldObj = targetField
-    ? detail?.missing_fields.find((item) => item.field === targetField) ?? null
-    : null;
+  const toggleExpand = (id: string) => {
+    setExpandedMessages((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const statusPill = deriveStatusPill({
     detail,
@@ -640,9 +680,7 @@ export function DecisionChatWorkspace({
     detailError,
   });
 
-  const missingRequiredCount = detail
-    ? detail.missing_fields.filter((m) => m.severity === "required").length
-    : 0;
+  const showWelcome = !detailLoading && combinedMessages.length === 0;
 
   return (
     <WorkspaceShell
@@ -659,616 +697,384 @@ export function DecisionChatWorkspace({
       onSelectDecision={handleSelectDecision}
       onDeleteDecision={handleDeleteDecision}
     >
-      {/* Ambient WireframeWave behind chat canvas */}
-      <div className="pointer-events-none fixed inset-0 z-0 opacity-75">
-        <WireframeWave variant="ambient" />
-      </div>
-
-      {/* State 1: Loading an existing decision */}
-      {activeDecisionId && detailLoading && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="relative z-10 flex flex-1 items-center justify-center p-6"
-        >
-          <div className="w-full max-w-md rounded-[var(--cavil-radius-md)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface-translucent)] p-6 text-center">
-            <p className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-accent)]">
-              Loading Investigation
-            </p>
-            <p className="mt-2 font-mono text-sm text-[var(--cavil-white)]">
-              {activeDecisionId}
-            </p>
-            <p className="mt-1 text-xs text-[var(--cavil-dark-muted)]">
-              Retrieving conversation history and Decision Brief...
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* State 2: Error loading an existing decision */}
-      {activeDecisionId && !detailLoading && detailError && (
-        <div className="relative z-10 flex flex-1 items-center justify-center p-6">
+      <div className="relative mx-auto flex min-h-[calc(100vh-8.5rem)] w-full max-w-3xl flex-col justify-between pb-4 pt-2">
+        {/* Background subtle orb for Welcome State */}
+        {showWelcome && (
           <div
-            role="alert"
-            className="w-full max-w-lg rounded-[var(--cavil-radius-md)] border border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface-translucent)] p-6"
+            aria-hidden="true"
+            className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 opacity-40"
           >
-            <p className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-accent)]">
-              Investigation Unavailable
-            </p>
-            <h1 className="font-editorial mt-2 text-2xl text-[var(--cavil-white)]">
-              Could not load {activeDecisionId}
-            </h1>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--cavil-dark-muted)]">
-              {detailError}
-            </p>
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void fetchDecisionDetail(activeDecisionId)}
-                className="rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)]"
-              >
-                Retry
-              </button>
-              <button
-                type="button"
-                onClick={handleNewInvestigation}
-                className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-hover)]"
-              >
-                Start New Investigation
-              </button>
-            </div>
+            <AmbientOrb size="md" parallax={false} />
           </div>
-        </div>
-      )}
+        )}
 
-      {/* State 3: Empty / New Investigation Intake */}
-      {!activeDecisionId && !detailLoading && (
-        <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-1 flex-col justify-between px-5 py-10 sm:px-8 sm:py-14">
-          <div className="my-auto flex flex-col items-center">
-            <div className="max-w-2xl text-center">
-              <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-[var(--cavil-dark-muted)]">
-                Stage 01 · Decision Intake
-              </p>
-              <h1 className="font-editorial mt-3 text-3xl leading-tight text-[var(--cavil-white)] sm:text-5xl">
-                What product bet are we testing?
-              </h1>
-              <p className="mt-4 text-sm leading-relaxed text-[var(--cavil-dark-muted)] sm:text-base">
-                Describe your company context, proposed feature or change,
-                target segment, and expected outcome. CAVIL extracts a
-                structured Decision Brief and waits for confirmation before
-                research begins.
-              </p>
-            </div>
-
-            {/* 4 Suggested investigation prompt cards */}
-            <section
-              aria-label="Suggested investigation prompts"
-              className="mt-9 grid w-full gap-3 sm:grid-cols-2"
+        {/* Top Context / Investigation Switcher Bar */}
+        <div className="relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor="chat-investigation-switcher"
+              className="ws-label sr-only"
             >
-              {SUGGESTED_PROMPTS.map((item) => (
-                <button
-                  key={item.title}
-                  type="button"
-                  onClick={() =>
-                    handleSelectSuggestedPrompt(item.prompt, item.decisionType)
-                  }
-                  className="group rounded-[var(--cavil-radius-md)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface-translucent)] p-4 text-left transition-colors hover:border-[var(--cavil-dark-line-strong)] hover:bg-[var(--cavil-dark-hover)]"
-                >
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-[var(--cavil-white)]">
-                      {item.title}
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-dark-muted)] group-hover:text-[var(--cavil-white)]">
-                      Fill prompt
-                    </span>
-                  </span>
-                  <span className="mt-1.5 block text-xs leading-relaxed text-[var(--cavil-dark-muted)]">
-                    {item.prompt}
-                  </span>
-                </button>
+              Switch investigation
+            </label>
+            <select
+              id="chat-investigation-switcher"
+              value={activeDecisionId ?? ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (!val) {
+                  handleNewInvestigation();
+                } else {
+                  handleSelectDecision(val);
+                }
+              }}
+              className="ws-pill cursor-pointer pr-7 text-xs text-[var(--ws-ink)] focus:outline-none"
+            >
+              <option value="">New investigation</option>
+              {decisions.map((item) => (
+                <option key={item.decision_id} value={item.decision_id}>
+                  {item.title} ({item.status})
+                </option>
               ))}
-            </section>
+            </select>
+
+            {activeDecisionId && detail && (
+              <Link
+                href={`/decisions/${activeDecisionId}`}
+                className="ws-pill text-xs text-[var(--ws-accent)] transition-colors hover:bg-white"
+              >
+                Open Decision Brief →
+              </Link>
+            )}
           </div>
 
-          {/* Wide Intake Composer */}
-          <form
-            onSubmit={handleCreateSubmit}
-            className="mt-10 w-full space-y-3"
-            aria-label="New decision investigation form"
-          >
-            {/* Decision Type Selector */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-dark-muted)]">
-                  Bet type:
-                </span>
-                {DECISION_TYPE_OPTIONS.map((opt) => {
-                  const selected = selectedDecisionType === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setSelectedDecisionType(opt.value)}
-                      className={`rounded-[var(--cavil-radius-sm)] border px-2.5 py-1 text-xs transition-colors ${
-                        selected
-                          ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                          : "border-[var(--cavil-dark-line)] bg-transparent text-[var(--cavil-dark-muted)] hover:border-[var(--cavil-dark-line-strong)] hover:text-[var(--cavil-white)]"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+          {!activeDecisionId && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="chat-decision-type" className="ws-label">
+                Type
+              </label>
+              <select
+                id="chat-decision-type"
+                value={selectedDecisionType}
+                onChange={(e) =>
+                  setSelectedDecisionType(e.target.value as DecisionType)
+                }
+                className="ws-pill cursor-pointer text-xs text-[var(--ws-ink)] focus:outline-none"
+              >
+                {DECISION_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+
+        {/* Main Content Area */}
+        <div className="relative z-10 flex-1">
+          {detailLoading ? (
+            <div className="ws-glass-card flex items-center justify-center p-10 text-center">
+              <p className="ws-label">Loading investigation conversation...</p>
+            </div>
+          ) : detailError && !detail ? (
+            <div
+              role="alert"
+              className="ws-glass-card space-y-3 p-6 text-sm text-[var(--ws-ink)]"
+            >
+              <p className="ws-label text-[var(--ws-accent)]">
+                Could not load investigation
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--ws-muted)]">
+                {detailError}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {activeDecisionId && (
+                  <button
+                    type="button"
+                    onClick={() => void fetchDecisionDetail(activeDecisionId)}
+                    className="ws-btn-secondary"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleNewInvestigation}
+                  className="ws-btn-primary"
+                >
+                  Start Fresh
+                </button>
               </div>
             </div>
-
-            {intakeValidationError && (
-              <p
-                role="alert"
-                className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] px-3 py-2 text-xs text-[var(--cavil-white)]"
-              >
-                {intakeValidationError}
+          ) : showWelcome ? (
+            <section
+              aria-label="Talk to CAVIL Welcome"
+              className="flex flex-col items-center px-2 py-8 text-center sm:py-12"
+            >
+              <span className="ws-label">Decision Intelligence Agent</span>
+              <h1 className="ws-display mt-3 text-3xl tracking-tight sm:text-4xl">
+                Talk to CAVIL
+              </h1>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--ws-muted)]">
+                Describe a product or feature bet to start an evidence-backed
+                investigation, or select a saved decision above to interrogate
+                assumptions, contradictions, and experiments.
               </p>
-            )}
 
-            {createError && (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] px-3.5 py-2.5 text-xs"
-              >
-                <span className="text-[var(--cavil-white)]">{createError}</span>
+              <div className="mt-8 grid w-full gap-2.5 text-left sm:grid-cols-2">
+                {SUGGESTED_ANALYTICAL_PROMPTS.map((promptText, index) => (
+                  <button
+                    key={promptText}
+                    type="button"
+                    onClick={() => handleSuggestedPromptClick(promptText)}
+                    className={`ws-glass-card group flex items-start justify-between gap-3 p-3.5 text-left transition-all hover:border-[var(--ws-accent)]/40 hover:bg-white/90 ${
+                      index === SUGGESTED_ANALYTICAL_PROMPTS.length - 1
+                        ? "sm:col-span-2"
+                        : ""
+                    }`}
+                  >
+                    <span className="text-xs leading-relaxed text-[var(--ws-ink)] group-hover:text-[var(--ws-accent-hover)]">
+                      {promptText}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0 font-mono text-xs text-[var(--ws-muted)] group-hover:text-[var(--ws-accent)]"
+                    >
+                      →
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : (
+            <section
+              aria-label="Conversation Thread"
+              className="space-y-5 pb-6"
+            >
+              {combinedMessages.map((msg) => {
+                const isFounder = msg.role === "founder";
+                const isLong =
+                  msg.content.length > 420 ||
+                  (msg.details && msg.details.length > 2);
+                const isExpanded = Boolean(expandedMessages[msg.id]);
+                const visibleDetails =
+                  msg.details && !isExpanded
+                    ? msg.details.slice(0, 2)
+                    : msg.details;
+
+                return (
+                  <article
+                    key={msg.id}
+                    className={
+                      isFounder
+                        ? "ml-auto max-w-[85%] border-r-2 border-[var(--ws-accent)] pr-4 text-right"
+                        : "mr-auto max-w-[92%] border-l-2 border-[var(--ws-line-strong)] pl-4"
+                    }
+                  >
+                    <div
+                      className={`flex items-center gap-2 ${
+                        isFounder ? "justify-end" : "justify-start"
+                      }`}
+                    >
+                      <span className="ws-label">
+                        {isFounder ? "Founder" : "CAVIL"}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--ws-muted)]">
+                        {formatMessageTime(msg.created_at)}
+                      </span>
+                    </div>
+
+                    <p
+                      className={`mt-1.5 whitespace-pre-wrap text-sm leading-relaxed ${
+                        isFounder
+                          ? "font-medium text-[var(--ws-ink)]"
+                          : "text-[var(--ws-ink)]"
+                      }`}
+                    >
+                      {isLong && !isExpanded && msg.content.length > 420
+                        ? `${msg.content.slice(0, 420)}...`
+                        : msg.content}
+                    </p>
+
+                    {visibleDetails && visibleDetails.length > 0 && (
+                      <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[var(--ws-muted)]">
+                        {visibleDetails.map((line, i) => (
+                          <li
+                            key={`${msg.id}-detail-${i}`}
+                            className="ws-neu-inset px-3 py-2 text-[var(--ws-ink)]"
+                          >
+                            {line}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+
+                    {isLong && (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpand(msg.id)}
+                        className="mt-2 font-mono text-[11px] text-[var(--ws-accent)] hover:underline"
+                      >
+                        {isExpanded
+                          ? "Collapse details"
+                          : `Show full details${
+                              msg.details && msg.details.length > 2
+                                ? ` (${msg.details.length} items)`
+                                : ""
+                            }`}
+                      </button>
+                    )}
+
+                    {msg.extracted_fields.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {msg.extracted_fields.map((field) => (
+                          <span key={field} className="ws-pill text-[11px]">
+                            Updated: {formatFieldLabel(field)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {!isFounder &&
+                      (msg.chips?.length || activeDecisionId) && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {(
+                            msg.chips ?? [
+                              {
+                                label: "Open Decision Brief",
+                                href: `/decisions/${activeDecisionId}`,
+                              },
+                            ]
+                          ).map((chip) => (
+                            <Link
+                              key={`${msg.id}-${chip.href}`}
+                              href={chip.href}
+                              className="ws-pill text-[11px] text-[var(--ws-accent)] transition-colors hover:bg-white"
+                            >
+                              {chip.label} →
+                            </Link>
+                          ))}
+                        </div>
+                      )}
+                  </article>
+                );
+              })}
+
+              {isSubmitting && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="mr-auto max-w-[85%] border-l-2 border-[var(--ws-accent)]/50 pl-4"
+                >
+                  <span className="ws-label">CAVIL</span>
+                  <p className="mt-1 text-xs text-[var(--ws-muted)]">
+                    Synthesizing from persisted investigation records...
+                  </p>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </section>
+          )}
+        </div>
+
+        {/* Bottom Composer Bar */}
+        <div className="sticky bottom-3 z-20 mt-4">
+          {submitError && (
+            <div
+              role="alert"
+              className="ws-glass-card mb-2 flex flex-wrap items-center justify-between gap-2 border-[var(--ws-accent)]/40 px-3.5 py-2.5 text-xs"
+            >
+              <span className="text-[var(--ws-ink)]">{submitError}</span>
+              {lastFailedPrompt && (
                 <button
                   type="button"
-                  onClick={() => void submitCreateDecision()}
-                  disabled={isCreating}
-                  className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-2.5 py-1 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-hover)]"
+                  onClick={() => void submitPrompt(lastFailedPrompt)}
+                  className="ws-btn-secondary px-2.5 py-1 text-xs"
                 >
                   Retry
                 </button>
+              )}
+            </div>
+          )}
+
+          {validationError && (
+            <p role="alert" className="mb-1.5 px-1 text-xs text-[var(--ws-accent)]">
+              {validationError}
+            </p>
+          )}
+
+          <form
+            onSubmit={handleFormSubmit}
+            className="ws-glass-panel p-3 sm:p-3.5"
+          >
+            {targetField && (
+              <div className="mb-2 flex items-center justify-between rounded-[var(--ws-radius-sm)] bg-[var(--ws-accent-soft)] px-2.5 py-1 text-xs text-[var(--ws-accent-hover)]">
+                <span>Replying to field: {formatFieldLabel(targetField)}</span>
+                <button
+                  type="button"
+                  onClick={() => setTargetField(null)}
+                  className="font-mono text-[11px] underline"
+                >
+                  Clear
+                </button>
               </div>
             )}
 
-            <label htmlFor="decision-prompt-input" className="sr-only">
-              Describe the product decision or hypothesis to investigate
+            <label htmlFor="cavil-chat-composer" className="sr-only">
+              Message CAVIL
             </label>
-            <div className="flex flex-col gap-2.5 rounded-[var(--cavil-radius-md)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-dark-surface-translucent)] p-2.5 transition-colors focus-within:border-[var(--cavil-white)]/50 sm:flex-row sm:items-end">
-              <textarea
-                ref={intakeInputRef}
-                id="decision-prompt-input"
-                rows={3}
-                value={newPromptInput}
-                onChange={(e) => {
-                  setNewPromptInput(e.target.value);
-                  if (intakeValidationError) setIntakeValidationError(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    void submitCreateDecision();
-                  }
-                }}
-                disabled={isCreating}
-                placeholder="Describe the feature bet, company context, target segment, desired outcome, and constraints..."
-                className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-[var(--cavil-white)] placeholder:text-[var(--cavil-dark-muted)] focus:outline-none disabled:opacity-60"
-              />
+            <textarea
+              ref={composerRef}
+              id="cavil-chat-composer"
+              rows={2}
+              value={composerInput}
+              onChange={(e) => {
+                setComposerInput(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+              onKeyDown={handleKeyDown}
+              disabled={isSubmitting}
+              placeholder={
+                activeDecisionId
+                  ? "Ask about assumptions, contradictions, unknowns, or clarify your brief..."
+                  : "Describe the product or feature bet you want CAVIL to investigate..."
+              }
+              className="ws-neu-inset w-full resize-none px-3.5 py-2.5 text-sm leading-relaxed text-[var(--ws-ink)] placeholder:text-[var(--ws-muted)] focus:outline-none"
+            />
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeDecisionId ? (
+                  <Link
+                    href={`/decisions/${activeDecisionId}/sources`}
+                    className="ws-pill text-[11px] text-[var(--ws-muted)] transition-colors hover:text-[var(--ws-ink)]"
+                  >
+                    + Add CSV / Source URLs
+                  </Link>
+                ) : (
+                  <span className="text-[11px] text-[var(--ws-muted)]">
+                    Press Enter to send · Shift+Enter for newline
+                  </span>
+                )}
+              </div>
+
               <button
                 type="submit"
-                disabled={isCreating || !newPromptInput.trim()}
-                className="inline-flex h-10 shrink-0 items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-5 text-sm font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                disabled={isSubmitting}
+                className="ws-btn-primary"
               >
-                {isCreating ? "Starting Brief..." : "Start Brief"}
+                {isSubmitting
+                  ? "Thinking..."
+                  : activeDecisionId
+                    ? "Send"
+                    : "Start Investigation"}
               </button>
             </div>
           </form>
         </div>
-      )}
-
-      {/* State 4: Active Decision Workspace (2-column desktop + mobile tabs) */}
-      {detail && !detailLoading && (
-        <div className="relative z-10 flex flex-1 flex-col">
-          {/* Stage 02 Evidence Intake Navigation Bar when Brief is Confirmed */}
-          {detail.status === "confirmed" && (
-            <div className="border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface-translucent)] px-4 py-3 lg:px-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-white)]">
-                    Stage 02 Unlocked · Evidence Intake
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--cavil-dark-muted)]">
-                    Upload internal CSV exports or fetch bounded public URLs
-                    for {detail.decision_id}.
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link
-                    href={`/decisions/${detail.decision_id}/sources`}
-                    className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)]"
-                  >
-                    Open Evidence Intake →
-                  </Link>
-                  <Link
-                    href={`/decisions/${detail.decision_id}/evidence`}
-                    className="inline-flex items-center gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-4 py-2 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:border-[var(--cavil-white)]/50 hover:bg-[var(--cavil-dark-hover)]"
-                  >
-                    {researchRun
-                      ? "Open Evidence Matrix →"
-                      : "Stage 04: Evidence Matrix →"}
-                  </Link>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Mobile tab switcher */}
-          <div className="border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]/90 px-4 py-2.5 lg:hidden">
-            <div
-              role="tablist"
-              aria-label="Workspace views"
-              className="grid grid-cols-2 gap-2"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileTab === "chat"}
-                onClick={() => setMobileTab("chat")}
-                className={`rounded-[var(--cavil-radius-sm)] border px-3 py-2 text-xs font-medium transition-colors ${
-                  mobileTab === "chat"
-                    ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                    : "border-[var(--cavil-dark-line)] text-[var(--cavil-dark-muted)]"
-                }`}
-              >
-                Conversation ({detail.messages.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mobileTab === "brief"}
-                onClick={() => setMobileTab("brief")}
-                className={`flex items-center justify-center gap-2 rounded-[var(--cavil-radius-sm)] border px-3 py-2 text-xs font-medium transition-colors ${
-                  mobileTab === "brief"
-                    ? "border-[var(--cavil-accent)] bg-[var(--cavil-dark-surface)] text-[var(--cavil-white)]"
-                    : "border-[var(--cavil-dark-line)] text-[var(--cavil-dark-muted)]"
-                }`}
-              >
-                <span>Decision Brief</span>
-                <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-1.5 py-0.5 font-mono text-[10px]">
-                  {detail.status === "confirmed"
-                    ? "Confirmed"
-                    : `${missingRequiredCount} missing`}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid flex-1 gap-5 p-4 lg:grid-cols-12 lg:items-start lg:gap-6 lg:p-6">
-            {/* Left 7 cols: Chat Conversation */}
-            <section
-              aria-label="Decision intake conversation"
-              className={`flex flex-col justify-between rounded-[var(--cavil-radius-md)] border border-[var(--cavil-dark-line)] bg-[var(--cavil-dark-surface-translucent)] lg:sticky lg:top-20 lg:col-span-7 lg:h-[calc(100vh-7rem)] ${
-                mobileTab === "chat" ? "flex" : "hidden lg:flex"
-              }`}
-            >
-              {/* Conversation Header */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cavil-dark-line)] px-5 py-3.5">
-                <div>
-                  <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-dark-muted)]">
-                    Intake Thread · {detail.decision_id}
-                  </p>
-                  <p className="mt-0.5 text-sm font-medium text-[var(--cavil-white)]">
-                    {detail.title}
-                  </p>
-                </div>
-
-                <span className="font-mono text-[11px] text-[var(--cavil-dark-muted)]">
-                  {detail.missing_fields.length === 0
-                    ? "All brief fields captured"
-                    : `${detail.missing_fields.length} open gap${detail.missing_fields.length === 1 ? "" : "s"}`}
-                </span>
-              </div>
-
-              {/* Chronological Messages */}
-              <div className="flex-1 space-y-4 overflow-y-auto p-5">
-                {detail.messages.length === 0 ? (
-                  <div className="rounded-[var(--cavil-radius-sm)] border border-dashed border-[var(--cavil-dark-line)] p-5 text-xs text-[var(--cavil-dark-muted)]">
-                    No messages recorded for this brief yet. Send an update
-                    below to populate the Decision Brief.
-                  </div>
-                ) : (
-                  detail.messages.map((msg) => {
-                    const isFounder = msg.role === "founder";
-                    const askedDetails = msg.asked_fields
-                      .map((fieldKey) => {
-                        const match = detail.missing_fields.find(
-                          (m) => m.field === fieldKey,
-                        );
-                        return match
-                          ? match.question
-                          : `${formatFieldLabel(fieldKey)} (captured)`;
-                      })
-                      .filter(Boolean);
-
-                    return (
-                      <article
-                        key={msg.message_id}
-                        className={`rounded-[var(--cavil-radius-sm)] border p-4 ${
-                          isFounder
-                            ? "border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)]"
-                            : "border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]/85"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span
-                            className={`font-mono text-[11px] font-medium uppercase tracking-wider ${
-                              isFounder
-                                ? "text-[var(--cavil-white)]"
-                                : "text-[var(--cavil-accent)]"
-                            }`}
-                          >
-                            {isFounder
-                              ? "Founder"
-                              : msg.role === "system"
-                                ? "System"
-                                : "CAVIL"}
-                          </span>
-
-                          <time
-                            dateTime={msg.created_at}
-                            className="font-mono text-[11px] text-[var(--cavil-dark-muted)]"
-                          >
-                            {formatMessageTime(msg.created_at)}
-                          </time>
-                        </div>
-
-                        <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--cavil-white)]">
-                          {msg.content}
-                        </p>
-
-                        {/* Extracted fields chips */}
-                        {!isFounder &&
-                          msg.extracted_fields &&
-                          msg.extracted_fields.length > 0 && (
-                            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--cavil-dark-line)] pt-2.5">
-                              <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-dark-muted)]">
-                                Extracted:
-                              </span>
-                              {msg.extracted_fields.map((fieldKey) => (
-                                <span
-                                  key={fieldKey}
-                                  className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-2 py-0.5 font-mono text-[11px] text-[var(--cavil-white)]"
-                                >
-                                  {fieldKey}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-
-                        {/* Materially missing questions */}
-                        {!isFounder && askedDetails.length > 0 && (
-                          <ul className="mt-3 space-y-1 border-t border-[var(--cavil-dark-line)] pt-2.5 text-xs text-[var(--cavil-dark-muted)]">
-                            {askedDetails.map((question, qIdx) => (
-                              <li key={qIdx} className="flex gap-2">
-                                <span
-                                  aria-hidden="true"
-                                  className="font-mono text-[var(--cavil-accent)]"
-                                >
-                                  —
-                                </span>
-                                <span>{question}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </article>
-                    );
-                  })
-                )}
-                <div ref={messagesEndRef} />
-              </div>
-
-              {/* Targeted Missing-Field Pills + Composer */}
-              <div className="border-t border-[var(--cavil-dark-line)] p-4">
-                {detail.missing_fields.length > 0 && (
-                  <div className="mb-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-dark-muted)]">
-                        Target a missing field or reply freely:
-                      </span>
-                      {targetField && (
-                        <button
-                          type="button"
-                          onClick={() => setTargetField(null)}
-                          className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-dark-muted)] underline hover:text-[var(--cavil-white)]"
-                        >
-                          Clear focus
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {detail.missing_fields.map((item) => {
-                        const isSelected = targetField === item.field;
-                        return (
-                          <button
-                            key={item.field}
-                            type="button"
-                            data-field-id={item.field}
-                            aria-pressed={isSelected}
-                            onClick={() => {
-                              setTargetField(isSelected ? null : item.field);
-                              setReplyValidationError(null);
-                              replyInputRef.current?.focus();
-                            }}
-                            className={`rounded-[var(--cavil-radius-sm)] border px-2.5 py-1 text-xs transition-colors ${
-                              isSelected
-                                ? "border-[var(--cavil-accent)] bg-[var(--cavil-accent)] text-[var(--cavil-white)]"
-                                : "border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-black)] text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-hover)]"
-                            }`}
-                          >
-                            + Add {formatFieldLabel(item.field)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {targetField && (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    data-testid="active-target-field-indicator"
-                    data-target-field={targetField}
-                    className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-black)] px-3 py-2 text-xs text-[var(--cavil-white)]"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-[var(--cavil-white)]">
-                        Answering: {formatFieldLabel(targetField)}
-                      </span>
-                      <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--cavil-dark-muted)]">
-                        [{targetField}]
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTargetField(null);
-                        replyInputRef.current?.focus();
-                      }}
-                      aria-label={`Clear target field ${formatFieldLabel(targetField)}`}
-                      className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-dark-hover)]"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                )}
-
-                {replyValidationError && (
-                  <p
-                    role="alert"
-                    className="mb-2.5 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-black)] px-3 py-2 text-xs text-[var(--cavil-white)]"
-                  >
-                    {replyValidationError}
-                  </p>
-                )}
-
-                {sendError && (
-                  <div
-                    role="alert"
-                    className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-black)] px-3 py-2 text-xs"
-                  >
-                    <span className="text-[var(--cavil-white)]">
-                      {sendError}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void submitReplyMessage()}
-                      disabled={isSendingReply}
-                      className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-dark-line-strong)] px-2.5 py-1 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-dark-hover)]"
-                    >
-                      Retry
-                    </button>
-                  </div>
-                )}
-
-                <form
-                  onSubmit={handleReplySubmit}
-                  aria-label="Send brief clarification"
-                  className="flex flex-col gap-2.5 rounded-[var(--cavil-radius-md)] border border-[var(--cavil-dark-line-strong)] bg-[var(--cavil-black)]/90 p-2.5 focus-within:border-[var(--cavil-white)]/50 sm:flex-row sm:items-end"
-                >
-                  <label htmlFor="brief-reply-input" className="sr-only">
-                    Reply to CAVIL to update the Decision Brief
-                  </label>
-                  <textarea
-                    ref={replyInputRef}
-                    id="brief-reply-input"
-                    rows={2}
-                    value={replyInput}
-                    onChange={(e) => {
-                      setReplyInput(e.target.value);
-                      if (replyValidationError) setReplyValidationError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void submitReplyMessage();
-                      }
-                    }}
-                    disabled={isSendingReply}
-                    placeholder={
-                      activeMissingFieldObj
-                        ? activeMissingFieldObj.question
-                        : "Add missing details, constraints, target segment, or known evidence..."
-                    }
-                    className="w-full resize-none bg-transparent px-2.5 py-1.5 text-sm leading-relaxed text-[var(--cavil-white)] placeholder:text-[var(--cavil-dark-muted)] focus:outline-none disabled:opacity-60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isSendingReply || !replyInput.trim()}
-                    className="inline-flex h-10 shrink-0 items-center justify-center rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-4 text-xs font-medium text-[var(--cavil-white)] transition-colors hover:bg-[var(--cavil-accent-hover)] disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm"
-                  >
-                    {isSendingReply ? "Saving..." : "Send Update"}
-                  </button>
-                </form>
-              </div>
-            </section>
-
-            {/* Right 5 cols: Editorial Decision Brief Panel */}
-            <div
-              className={`lg:col-span-5 ${
-                mobileTab === "brief" ? "block" : "hidden lg:block"
-              }`}
-            >
-              <DecisionBriefPanel
-                detail={detail}
-                isSavingEdit={isSavingEdit}
-                isConfirming={isConfirming}
-                isRestarting={isRestarting}
-                isTestingGate={isTestingGate}
-                actionError={briefActionError}
-                gateResult={gateResult}
-                onSaveEdit={handleSaveBriefEdit}
-                onConfirmBrief={handleConfirmBrief}
-                onRestartBrief={handleRestartBrief}
-                onTriggerResearchGate={handleTriggerResearchGate}
-                onFocusMissingField={handleFocusMissingField}
-              />
-            </div>
-          </div>
-
-          {(detail.status === "confirmed" ||
-            investigation !== null ||
-            isTestingGate ||
-            investigationLoading ||
-            investigationError !== null) && (
-            <div id="hypotheses" className="space-y-6 px-4 pb-6 lg:px-6">
-              <HypothesisBoard
-                investigation={investigation}
-                isLoading={isTestingGate || investigationLoading}
-                error={investigationError}
-                isConfirmed={detail.status === "confirmed"}
-                onRunInterpretation={() => void handleTriggerResearchGate()}
-                onRetry={() => void handleTriggerResearchGate()}
-                researchRunStatus={researchRun?.status ?? null}
-              />
-
-              {investigation && (
-                <div id="research-run">
-                  <ResearchRunPanel
-                    investigationId={investigation.investigation_id}
-                    hypotheses={investigation.hypotheses}
-                    run={researchRun}
-                    isLoading={researchLoading}
-                    isStarting={researchStarting}
-                    error={researchError}
-                    onStartResearch={() => void handleStartResearch()}
-                    onRetry={() => void handleStartResearch()}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      </div>
     </WorkspaceShell>
   );
 }

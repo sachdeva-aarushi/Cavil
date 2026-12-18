@@ -1,0 +1,218 @@
+/* CAVIL Workspace Design System (Light Glassmorphism & Neumorphism)
+ * Scoped strictly under .cavil-workspace so .cavil-site (homepage) is 100% untouched.
+ */
+
+.cavil-workspace {
+  --ws-bg: #f4f6fa;
+  --ws-bg-alt: #eef2f7;
+  --ws-glass: rgba(255, 255, 255, 0.74);
+  --ws-glass-strong: rgba(255, 255, 255, 0.88);
+  --ws-glass-subtle: rgba(255, 255, 255, 0.52);
+  --ws-border-glass: rgba(255, 255, 255, 0.88);
+  --ws-ink: #161b26;
+  --ws-muted: #5c6475;
+  --ws-line: rgba(22, 27, 38, 0.09);
+  --ws-line-strong: rgba(22, 27, 38, 0.16);
+  --ws-accent: #3b5b8c;
+  --ws-accent-hover: #2d4770;
+  --ws-accent-soft: rgba(59, 91, 140, 0.10);
+
+  /* Soft diffused ambient & neumorphic shadows */
+  --ws-shadow-float:
+    0 18px 44px -18px rgba(22, 27, 38, 0.12),
+    0 4px 14px -4px rgba(59, 91, 140, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --ws-shadow-soft:
+    0 8px 24px -10px rgba(22, 27, 38, 0.09),
+    0 2px 6px -2px rgba(22, 27, 38, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --ws-shadow-inset:
+    inset 2px 2px 5px rgba(22, 27, 38, 0.06),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.88);
+
+  --ws-radius-sm: 8px;
+  --ws-radius-md: 14px;
+  --ws-radius-lg: 20px;
+  --ws-radius-pill: 9999px;
+
+  position: relative;
+  min-height: 100vh;
+  color: var(--ws-ink);
+  background-color: var(--ws-bg);
+  background-image:
+    radial-gradient(68% 54% at 12% 8%, rgba(219, 229, 245, 0.72) 0%, rgba(244, 246, 250, 0) 70%),
+    radial-gradient(56% 48% at 88% 14%, rgba(225, 234, 246, 0.65) 0%, rgba(244, 246, 250, 0) 72%),
+    radial-gradient(60% 52% at 50% 92%, rgba(230, 236, 244, 0.75) 0%, rgba(244, 246, 250, 0) 75%),
+    linear-gradient(180deg, var(--ws-bg) 0%, var(--ws-bg-alt) 100%);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.cavil-workspace :where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 2px;
+}
+
+/* Editorial serif heading helper */
+.cavil-workspace .ws-display {
+  font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  letter-spacing: -0.025em;
+  color: var(--ws-ink);
+}
+
+/* Uppercase metadata label helper */
+.cavil-workspace .ws-label {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ws-muted);
+}
+
+/* Reusable glassmorphism & neumorphism utilities */
+.cavil-workspace .ws-glass-panel {
+  background: var(--ws-glass-strong);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--ws-border-glass);
+  box-shadow: var(--ws-shadow-float);
+  border-radius: var(--ws-radius-lg);
+}
+
+.cavil-workspace .ws-glass-card {
+  background: var(--ws-glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--ws-border-glass);
+  box-shadow: var(--ws-shadow-soft);
+  border-radius: var(--ws-radius-md);
+}
+
+.cavil-workspace .ws-neu-inset {
+  background: rgba(238, 242, 247, 0.72);
+  border: 1px solid var(--ws-line);
+  box-shadow: var(--ws-shadow-inset);
+  border-radius: var(--ws-radius-sm);
+}
+
+.cavil-workspace .ws-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: var(--ws-radius-pill);
+  background: var(--ws-glass-strong);
+  border: 1px solid var(--ws-line);
+  box-shadow: 0 1px 2px rgba(22, 27, 38, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ws-ink);
+}
+
+.cavil-workspace .ws-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 1rem;
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-accent);
+  color: #ffffff;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 6px 16px -6px rgba(59, 91, 140, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.cavil-workspace .ws-btn-primary:hover:not(:disabled) {
+  background: var(--ws-accent-hover);
+  box-shadow:
+    0 8px 20px -6px rgba(45, 71, 112, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.cavil-workspace .ws-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.cavil-workspace .ws-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cavil-workspace .ws-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.95rem;
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-glass-strong);
+  color: var(--ws-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  border: 1px solid var(--ws-line-strong);
+  box-shadow:
+    0 2px 6px -2px rgba(22, 27, 38, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.cavil-workspace .ws-btn-secondary:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: rgba(59, 91, 140, 0.32);
+  color: var(--ws-accent-hover);
+}
+
+.cavil-workspace .ws-btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Ambient orb float animation */
+@keyframes ws-orb-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.015);
+  }
+}
+
+@keyframes ws-orb-ring-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.cavil-workspace .ws-orb-float {
+  animation: ws-orb-float 11s ease-in-out infinite;
+}
+
+.cavil-workspace .ws-orb-ring {
+  transform-origin: center;
+  animation: ws-orb-ring-spin 42s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cavil-workspace *,
+  .cavil-workspace *::before,
+  .cavil-workspace *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .cavil-workspace .ws-orb-float,
+  .cavil-workspace .ws-orb-ring {
+    animation: none !important;
+  }
+}

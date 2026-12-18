@@ -19,10 +19,8 @@ async function DecisionEvidenceLoader({ params }: DecisionEvidencePageProps) {
 
 function DecisionEvidenceFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--cavil-black)] text-[var(--cavil-white)]">
-      <p className="font-mono text-xs uppercase tracking-widest text-[var(--cavil-dark-muted)]">
-        Loading Evidence Matrix...
-      </p>
+    <div className="cavil-workspace flex min-h-screen items-center justify-center bg-[var(--ws-bg)] text-[var(--ws-ink)]">
+      <p className="ws-label">Loading Evidence Matrix...</p>
     </div>
   );
 }

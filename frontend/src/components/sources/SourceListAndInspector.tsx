@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   formatByteSize,
   formatFetchStatusLabel,
@@ -35,13 +35,13 @@ function getStatusBadgeClass(status: SourceFetchStatus | string): string {
   switch (status) {
     case "ingested":
     case "fetched":
-      return "border-[var(--cavil-ink)] bg-[var(--cavil-ink)] text-[var(--cavil-white)]";
+      return "border-emerald-200 bg-emerald-50/90 text-emerald-800";
     case "partial":
-      return "border-[var(--cavil-accent)] bg-[var(--cavil-white)] text-[var(--cavil-accent)]";
+      return "border-amber-200 bg-amber-50/90 text-amber-800";
     case "failed":
-      return "border-[var(--cavil-accent)] bg-[var(--cavil-accent)] text-[var(--cavil-white)]";
+      return "border-rose-200 bg-rose-50/90 text-rose-800";
     default:
-      return "border-[var(--cavil-line)] bg-[var(--cavil-paper)] text-[var(--cavil-ink)]";
+      return "border-[var(--ws-line)] bg-white/80 text-[var(--ws-muted)]";
   }
 }
 
@@ -50,13 +50,13 @@ function getRowValidationBadgeClass(
 ): string {
   switch (status) {
     case "valid":
-      return "border-[var(--cavil-line)] bg-[var(--cavil-paper)] text-[var(--cavil-ink)]";
+      return "border-emerald-200 bg-emerald-50/90 text-emerald-800";
     case "warning":
-      return "border-[var(--cavil-accent)] bg-[var(--cavil-white)] text-[var(--cavil-accent)]";
+      return "border-amber-200 bg-amber-50/90 text-amber-800";
     case "invalid":
-      return "border-[var(--cavil-accent)] bg-[var(--cavil-accent)] text-[var(--cavil-white)]";
+      return "border-rose-200 bg-rose-50/90 text-rose-800";
     default:
-      return "border-[var(--cavil-line)] bg-[var(--cavil-paper)] text-[var(--cavil-muted)]";
+      return "border-[var(--ws-line)] bg-white/80 text-[var(--ws-muted)]";
   }
 }
 
@@ -114,6 +114,17 @@ export function SourceListAndInspector({
 }: SourceListAndInspectorProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!inspectedSourceId) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseInspector();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [inspectedSourceId, onCloseInspector]);
+
   const segmentEntries = normalizeSegmentEntries(inspectedDetail?.segments);
   const totalRowsStored =
     inspectedDetail?.rows_total ?? inspectedDetail?.row_count ?? 0;
@@ -122,22 +133,20 @@ export function SourceListAndInspector({
   const hasNextRows = rowsOffset + currentRows.length < totalRowsStored;
 
   return (
-    <div className="space-y-6">
-      {/* Persisted Source List */}
+    <>
+      {/* Compact Persisted Source List */}
       <section
         aria-labelledby="source-list-heading"
-        className="rounded-[var(--cavil-radius-md)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] text-[var(--cavil-ink)]"
+        className="ws-glass-panel overflow-hidden text-[var(--ws-ink)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cavil-line)] px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ws-line)] px-5 py-4">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-muted)]">
-              Persisted Evidence Sources
-            </p>
+            <p className="ws-label">Persisted Evidence Sources</p>
             <h2
               id="source-list-heading"
-              className="font-editorial mt-1 text-xl text-[var(--cavil-ink)]"
+              className="ws-display mt-0.5 text-xl text-[var(--ws-ink)]"
             >
-              Source Inventory ({sources.length})
+              Ingested Sources ({sources.length})
             </h2>
           </div>
 
@@ -145,7 +154,7 @@ export function SourceListAndInspector({
             type="button"
             onClick={onRetryList}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)] disabled:opacity-50"
+            className="ws-btn-secondary !py-1.5 !text-xs"
           >
             <svg
               width="12"
@@ -158,7 +167,8 @@ export function SourceListAndInspector({
                 d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1M13.5 2.5V5.5H10.5"
                 stroke="currentColor"
                 strokeWidth="1.35"
-                strokeLinecap="square"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
             </svg>
             Refresh
@@ -168,7 +178,7 @@ export function SourceListAndInspector({
         {actionError && (
           <div
             role="alert"
-            className="border-b border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-5 py-3 text-xs text-[var(--cavil-accent)]"
+            className="border-b border-rose-200 bg-rose-50/80 px-5 py-3 text-xs text-rose-900"
           >
             {actionError}
           </div>
@@ -183,21 +193,19 @@ export function SourceListAndInspector({
             {[0, 1, 2].map((idx) => (
               <div
                 key={idx}
-                className="h-12 animate-pulse rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)]"
+                className="ws-neu-inset h-11 motion-safe:animate-pulse"
               />
             ))}
           </div>
         ) : error ? (
           <div role="alert" className="p-5">
-            <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-4 text-xs">
-              <p className="font-medium text-[var(--cavil-ink)]">
-                Could not load ingested sources
-              </p>
-              <p className="mt-1 text-[var(--cavil-muted)]">{error}</p>
+            <div className="rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 p-4 text-xs text-rose-950">
+              <p className="font-semibold">Could not load ingested sources</p>
+              <p className="mt-1 text-rose-800">{error}</p>
               <button
                 type="button"
                 onClick={onRetryList}
-                className="mt-3 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)]"
+                className="ws-btn-primary mt-3 !py-1.5 !text-xs"
               >
                 Retry
               </button>
@@ -205,11 +213,11 @@ export function SourceListAndInspector({
           </div>
         ) : sources.length === 0 ? (
           <div className="p-6">
-            <div className="rounded-[var(--cavil-radius-sm)] border border-dashed border-[var(--cavil-line)] bg-[var(--cavil-paper)]/60 p-6 text-center">
-              <p className="font-mono text-xs uppercase tracking-wider text-[var(--cavil-ink)]">
+            <div className="ws-neu-inset border-dashed p-6 text-center">
+              <p className="ws-label text-[var(--ws-ink)]">
                 No Sources Ingested Yet
               </p>
-              <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-[var(--cavil-muted)]">
+              <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-[var(--ws-muted)]">
                 Upload an internal CSV above, fetch a public competitor or
                 documentation URL, or load the labelled Northstar Synthetic Demo
                 CSVs to populate this decision&apos;s evidence inventory.
@@ -220,28 +228,18 @@ export function SourceListAndInspector({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-[var(--cavil-line)] bg-[var(--cavil-paper)]">
-                  <th className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                    Source
-                  </th>
-                  <th className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                    Kind / Type
-                  </th>
-                  <th className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                    Status
-                  </th>
-                  <th className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                    Volume
-                  </th>
-                  <th className="px-4 py-2.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                    Date Range
-                  </th>
-                  <th className="px-4 py-2.5 text-right font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
+                <tr className="border-b border-[var(--ws-line)] bg-white/50">
+                  <th className="ws-label px-4 py-2.5 text-[10px]">Source</th>
+                  <th className="ws-label px-4 py-2.5 text-[10px]">Type</th>
+                  <th className="ws-label px-4 py-2.5 text-[10px]">Status</th>
+                  <th className="ws-label px-4 py-2.5 text-[10px]">Volume</th>
+                  <th className="ws-label px-4 py-2.5 text-[10px]">Date</th>
+                  <th className="ws-label px-4 py-2.5 text-right text-[10px]">
                     Actions
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--cavil-line)]">
+              <tbody className="divide-y divide-[var(--ws-line)]">
                 {sources.map((source) => {
                   const isInspected = inspectedSourceId === source.source_id;
                   const isRetrying = retryingSourceId === source.source_id;
@@ -258,43 +256,38 @@ export function SourceListAndInspector({
                       key={source.source_id}
                       className={`transition-colors ${
                         isInspected
-                          ? "bg-[var(--cavil-paper)]"
-                          : "hover:bg-[var(--cavil-light-hover)]"
+                          ? "bg-[var(--ws-accent-soft)]"
+                          : "hover:bg-white/60"
                       }`}
                     >
-                      <td className="px-4 py-3 align-top">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-[var(--cavil-ink)]">
+                      <td className="px-4 py-2.5 align-middle">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-[var(--ws-ink)]">
                             {source.name}
                           </span>
                           {source.is_synthetic && (
-                            <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-paper)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-ink)]">
+                            <span className="ws-pill !py-0 !px-1.5 font-mono text-[9px] uppercase tracking-wider text-[var(--ws-accent)]">
                               SYNTHETIC
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 font-mono text-[11px] text-[var(--cavil-muted)]">
-                          {source.source_id}
-                        </p>
                         {source.error_message && (
-                          <p className="mt-1 max-w-md text-[11px] text-[var(--cavil-accent)]">
+                          <p className="mt-0.5 max-w-md truncate text-[11px] text-rose-700">
                             {source.error_message}
                           </p>
                         )}
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 align-top">
-                        <span className="inline-block rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-ink)]">
-                          {source.source_kind === "internal_csv" ? "CSV" : "URL"}
-                        </span>
-                        <span className="mt-1 block text-xs text-[var(--cavil-muted)]">
+                      <td className="whitespace-nowrap px-4 py-2.5 align-middle">
+                        <span className="font-mono text-[11px] text-[var(--ws-muted)]">
+                          {source.source_kind === "internal_csv" ? "CSV" : "URL"} ·{" "}
                           {formatSourceTypeLabel(source.source_type)}
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 align-top">
+                      <td className="whitespace-nowrap px-4 py-2.5 align-middle">
                         <span
-                          className={`inline-block rounded-[var(--cavil-radius-sm)] border px-2 py-0.5 font-mono text-[10px] uppercase tracking-wider ${getStatusBadgeClass(
+                          className={`ws-pill !py-0.5 font-mono text-[10px] uppercase tracking-wider ${getStatusBadgeClass(
                             source.fetch_status,
                           )}`}
                         >
@@ -302,24 +295,24 @@ export function SourceListAndInspector({
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 align-top font-mono text-xs text-[var(--cavil-ink)]">
+                      <td className="whitespace-nowrap px-4 py-2.5 align-middle font-mono text-xs text-[var(--ws-ink)]">
                         {source.source_kind === "internal_csv"
                           ? `${source.row_count} rows`
                           : `${source.passage_count} passages`}
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 align-top font-mono text-[11px] text-[var(--cavil-muted)]">
+                      <td className="whitespace-nowrap px-4 py-2.5 align-middle font-mono text-[11px] text-[var(--ws-muted)]">
                         {formatDateRange(source)}
                       </td>
 
-                      <td className="whitespace-nowrap px-4 py-3 text-right align-top">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-right align-middle">
                         {isConfirmingDelete ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
                               disabled={isDeleting}
-                              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2 py-1 text-[11px] text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)]"
+                              className="ws-btn-secondary !py-1 !px-2 !text-[11px]"
                             >
                               Cancel
                             </button>
@@ -330,23 +323,27 @@ export function SourceListAndInspector({
                                 setConfirmDeleteId(null);
                               }}
                               disabled={isDeleting}
-                              className="rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-2.5 py-1 text-[11px] font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)] disabled:opacity-50"
+                              className="rounded-[var(--ws-radius-sm)] bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-700 disabled:opacity-50"
                             >
-                              {isDeleting ? "Deleting..." : "Confirm Delete"}
+                              {isDeleting ? "Deleting..." : "Confirm"}
                             </button>
                           </div>
                         ) : (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => onInspect(source.source_id, 0)}
-                              className={`rounded-[var(--cavil-radius-sm)] border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                              onClick={() =>
                                 isInspected
-                                  ? "border-[var(--cavil-accent)] bg-[var(--cavil-accent)] text-[var(--cavil-white)]"
-                                  : "border-[var(--cavil-ink)] bg-[var(--cavil-white)] text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)]"
-                              }`}
+                                  ? onCloseInspector()
+                                  : onInspect(source.source_id, 0)
+                              }
+                              className={
+                                isInspected
+                                  ? "ws-btn-primary !py-1 !px-2.5 !text-[11px]"
+                                  : "ws-btn-secondary !py-1 !px-2.5 !text-[11px]"
+                              }
                             >
-                              {isInspected ? "Inspecting" : "Inspect"}
+                              {isInspected ? "Close" : "Inspect"}
                             </button>
 
                             {canRetry && (
@@ -354,7 +351,7 @@ export function SourceListAndInspector({
                                 type="button"
                                 onClick={() => onRetrySource(source.source_id)}
                                 disabled={isRetrying}
-                                className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-white)] px-2.5 py-1 text-[11px] font-medium text-[var(--cavil-accent)] hover:bg-[var(--cavil-paper)] disabled:opacity-50"
+                                className="ws-btn-secondary !py-1 !px-2.5 !text-[11px] text-[var(--ws-accent)]"
                               >
                                 {isRetrying ? "Retrying..." : "Retry"}
                               </button>
@@ -366,7 +363,7 @@ export function SourceListAndInspector({
                                 setConfirmDeleteId(source.source_id)
                               }
                               disabled={isDeleting}
-                              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2.5 py-1 text-[11px] text-[var(--cavil-muted)] hover:border-[var(--cavil-ink)] hover:text-[var(--cavil-ink)] disabled:opacity-50"
+                              className="ws-btn-secondary !py-1 !px-2 !text-[11px] text-[var(--ws-muted)]"
                             >
                               Delete
                             </button>
@@ -382,487 +379,432 @@ export function SourceListAndInspector({
         )}
       </section>
 
-      {/* Source Detail Inspector */}
+      {/* Slide-out Source Inspector Drawer */}
       {inspectedSourceId && (
-        <section
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/25 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
           aria-labelledby="source-inspector-heading"
-          className="rounded-[var(--cavil-radius-md)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] text-[var(--cavil-ink)]"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              onCloseInspector();
+            }
+          }}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-5 py-4">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-[var(--cavil-muted)]">
-                  Source Inspector · {inspectedSourceId}
-                </span>
-                {inspectedDetail?.is_synthetic && (
-                  <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-ink)]">
-                    SYNTHETIC DEMO DATA
+          <div className="ws-glass-panel flex h-full w-full max-w-2xl flex-col !rounded-none sm:!rounded-l-[var(--ws-radius-lg)] border-l border-[var(--ws-border-glass)] bg-white/95 text-[var(--ws-ink)] shadow-2xl">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ws-line)] px-5 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="ws-label">
+                    Source Inspector · {inspectedSourceId}
                   </span>
-                )}
-              </div>
-              <h3
-                id="source-inspector-heading"
-                className="font-editorial mt-1 text-xl text-[var(--cavil-ink)]"
-              >
-                {inspectedDetail?.name ?? "Loading source details..."}
-              </h3>
-            </div>
-
-            <button
-              type="button"
-              onClick={onCloseInspector}
-              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-3 py-1.5 text-xs font-medium text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)]"
-            >
-              Close Inspector
-            </button>
-          </div>
-
-          {inspectorLoading ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="p-6 text-xs text-[var(--cavil-muted)]"
-            >
-              Loading persisted records for {inspectedSourceId}...
-            </div>
-          ) : inspectorError ? (
-            <div role="alert" className="p-5">
-              <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-4 text-xs">
-                <p className="font-medium text-[var(--cavil-ink)]">
-                  Failed to load source details
-                </p>
-                <p className="mt-1 text-[var(--cavil-muted)]">
-                  {inspectorError}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onInspect(inspectedSourceId, rowsOffset)}
-                  className="mt-3 rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)]"
+                  {inspectedDetail?.is_synthetic && (
+                    <span className="ws-pill !py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--ws-accent)]">
+                      SYNTHETIC DEMO DATA
+                    </span>
+                  )}
+                </div>
+                <h3
+                  id="source-inspector-heading"
+                  className="ws-display mt-1 text-xl text-[var(--ws-ink)]"
                 >
-                  Retry
-                </button>
+                  {inspectedDetail?.name ?? "Loading source details..."}
+                </h3>
               </div>
+
+              <button
+                type="button"
+                onClick={onCloseInspector}
+                className="ws-btn-secondary !py-1.5 !text-xs"
+              >
+                Close
+              </button>
             </div>
-          ) : inspectedDetail ? (
-            <div className="space-y-6 p-5">
-              {/* CSV Inspector */}
-              {inspectedDetail.source_kind === "internal_csv" && (
-                <>
-                  {/* Validation counts & metadata */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] px-2.5 py-1 font-mono text-xs text-[var(--cavil-ink)]">
-                      Total: {inspectedDetail.row_count}
-                    </span>
-                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-ink)] px-2.5 py-1 font-mono text-xs text-[var(--cavil-white)]">
-                      Valid: {inspectedDetail.valid_row_count ?? 0}
-                    </span>
-                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-white)] px-2.5 py-1 font-mono text-xs text-[var(--cavil-accent)]">
-                      Warning: {inspectedDetail.warning_row_count ?? 0}
-                    </span>
-                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-accent)] px-2.5 py-1 font-mono text-xs text-[var(--cavil-white)]">
-                      Invalid: {inspectedDetail.invalid_row_count ?? 0}
-                    </span>
-                  </div>
 
-                  {/* Dataset warnings */}
-                  {inspectedDetail.warnings &&
-                    inspectedDetail.warnings.length > 0 && (
-                      <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-3.5 text-xs">
-                        <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--cavil-accent)]">
-                          Dataset Warnings
-                        </p>
-                        <ul className="mt-1.5 space-y-1 text-[var(--cavil-ink)]">
-                          {inspectedDetail.warnings.map((warning, idx) => (
-                            <li
-                              key={`${warning.code}-${idx}`}
-                              className="flex gap-2"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="font-mono text-[var(--cavil-accent)]"
-                              >
-                                —
-                              </span>
-                              <span>
-                                <span className="font-mono text-[11px] text-[var(--cavil-accent)]">
-                                  [{warning.code}]
-                                </span>{" "}
-                                {warning.message}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
+            <div className="flex-1 overflow-y-auto p-5">
+              {inspectorLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="py-8 text-center text-xs text-[var(--ws-muted)]"
+                >
+                  Loading persisted records for {inspectedSourceId}...
+                </div>
+              ) : inspectorError ? (
+                <div
+                  role="alert"
+                  className="rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 p-4 text-xs text-rose-950"
+                >
+                  <p className="font-semibold">Failed to load source details</p>
+                  <p className="mt-1 text-rose-800">{inspectorError}</p>
+                  <button
+                    type="button"
+                    onClick={() => onInspect(inspectedSourceId, rowsOffset)}
+                    className="ws-btn-primary mt-3 !py-1.5 !text-xs"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : inspectedDetail ? (
+                <div className="space-y-5">
+                  {/* CSV Inspector */}
+                  {inspectedDetail.source_kind === "internal_csv" && (
+                    <>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="ws-pill font-mono text-xs">
+                          Total: {inspectedDetail.row_count}
+                        </span>
+                        <span className="ws-pill border-emerald-200 bg-emerald-50/90 font-mono text-xs text-emerald-800">
+                          Valid: {inspectedDetail.valid_row_count ?? 0}
+                        </span>
+                        <span className="ws-pill border-amber-200 bg-amber-50/90 font-mono text-xs text-amber-800">
+                          Warning: {inspectedDetail.warning_row_count ?? 0}
+                        </span>
+                        <span className="ws-pill border-rose-200 bg-rose-50/90 font-mono text-xs text-rose-800">
+                          Invalid: {inspectedDetail.invalid_row_count ?? 0}
+                        </span>
                       </div>
-                    )}
 
-                  {/* Persisted Column Mapping & Segment Breakdown */}
-                  <div className="grid gap-4 lg:grid-cols-2">
-                    <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] p-3.5">
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Persisted Column Mapping
-                      </p>
-                      {inspectedDetail.column_mapping &&
-                      Object.keys(inspectedDetail.column_mapping).length > 0 ? (
-                        <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1.5 font-mono text-[11px]">
-                          {Object.entries(inspectedDetail.column_mapping).map(
-                            ([canonical, csvCol]) => (
-                              <div
-                                key={canonical}
-                                className="flex items-center justify-between gap-2 border-b border-[var(--cavil-line)]/70 pb-1"
-                              >
-                                <dt className="text-[var(--cavil-muted)]">
-                                  {canonical}
-                                </dt>
-                                <dd className="truncate text-[var(--cavil-ink)]">
-                                  {csvCol || "unmapped"}
-                                </dd>
-                              </div>
-                            ),
-                          )}
-                        </dl>
-                      ) : (
-                        <p className="mt-2 text-xs text-[var(--cavil-muted)]">
-                          No column mapping recorded.
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] p-3.5">
-                      <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Segment Breakdown
-                      </p>
-                      {segmentEntries.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {segmentEntries.map((entry) => (
-                            <span
-                              key={entry.segment}
-                              className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2.5 py-1 font-mono text-[11px] text-[var(--cavil-ink)]"
-                            >
-                              {entry.segment}: {entry.count}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-[var(--cavil-muted)]">
-                          No segment labels present in this dataset.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Normalized Rows Table */}
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Persisted Rows (Showing{" "}
-                        {currentRows.length === 0
-                          ? "0"
-                          : `${rowsOffset + 1}–${rowsOffset + currentRows.length}`}{" "}
-                        of {totalRowsStored})
-                      </p>
-
-                      {(hasPrevRows || hasNextRows) && (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={!hasPrevRows}
-                            onClick={() =>
-                              onInspect(
-                                inspectedDetail.source_id,
-                                Math.max(0, rowsOffset - rowsLimit),
-                              )
-                            }
-                            className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2.5 py-1 text-xs text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)] disabled:opacity-40"
-                          >
-                            Previous
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!hasNextRows}
-                            onClick={() =>
-                              onInspect(
-                                inspectedDetail.source_id,
-                                rowsOffset + rowsLimit,
-                              )
-                            }
-                            className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] px-2.5 py-1 text-xs text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)] disabled:opacity-40"
-                          >
-                            Next
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {currentRows.length === 0 ? (
-                      <p className="rounded-[var(--cavil-radius-sm)] border border-dashed border-[var(--cavil-line)] p-4 text-xs text-[var(--cavil-muted)]">
-                        No rows returned for this source.
-                      </p>
-                    ) : (
-                      <div className="max-h-[460px] overflow-auto rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)]">
-                        <table className="w-full border-collapse text-left text-xs">
-                          <thead className="sticky top-0 z-10 border-b border-[var(--cavil-line)] bg-[var(--cavil-paper)]">
-                            <tr>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Row
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                External ID
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Validation
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Issues
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Segment
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Occurred At
-                              </th>
-                              <th className="px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                                Normalized Fields
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--cavil-line)]">
-                            {currentRows.map((row) => (
-                              <tr
-                                key={`${row.row_index}-${row.row_id ?? ""}`}
-                                className="align-top hover:bg-[var(--cavil-light-hover)]"
-                              >
-                                <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-[var(--cavil-muted)]">
-                                  #{row.row_index}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px]">
-                                  {row.external_row_id ? (
-                                    <span className="text-[var(--cavil-ink)]">
-                                      {row.external_row_id}
-                                    </span>
-                                  ) : (
-                                    <span className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-accent)]">
-                                      missing
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2.5">
+                      {inspectedDetail.warnings &&
+                        inspectedDetail.warnings.length > 0 && (
+                          <div className="rounded-[var(--ws-radius-sm)] border border-amber-300 bg-amber-50/80 p-3.5 text-xs text-amber-950">
+                            <p className="ws-label text-amber-800">
+                              Dataset Warnings
+                            </p>
+                            <ul className="mt-1.5 space-y-1">
+                              {inspectedDetail.warnings.map((warning, idx) => (
+                                <li
+                                  key={`${warning.code}-${idx}`}
+                                  className="flex gap-2"
+                                >
                                   <span
-                                    className={`inline-block rounded-[var(--cavil-radius-sm)] border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${getRowValidationBadgeClass(
-                                      row.validation_status,
-                                    )}`}
+                                    aria-hidden="true"
+                                    className="font-mono text-amber-700"
                                   >
-                                    {row.validation_status}
+                                    —
                                   </span>
-                                </td>
-                                <td className="min-w-[160px] px-3 py-2.5 text-[11px] text-[var(--cavil-muted)]">
-                                  {row.validation_issues &&
-                                  row.validation_issues.length > 0
-                                    ? row.validation_issues
-                                        .map(
-                                          (issue) =>
-                                            `${issue.code}: ${issue.message}`,
-                                        )
-                                        .join("; ")
-                                    : "None"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2.5 text-[11px] text-[var(--cavil-ink)]">
-                                  {row.segment || "—"}
-                                </td>
-                                <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-[var(--cavil-muted)]">
-                                  {row.occurred_at || "—"}
-                                </td>
-                                <td className="min-w-[260px] px-3 py-2.5">
-                                  <div className="space-y-1 font-mono text-[11px]">
-                                    {Object.entries(
-                                      row.normalized_data || {},
-                                    ).map(([k, v]) => (
-                                      <div key={k} className="leading-snug">
-                                        <span className="text-[var(--cavil-muted)]">
-                                          {k}:{" "}
+                                  <span>
+                                    <span className="font-mono text-[11px] text-amber-800">
+                                      [{warning.code}]
+                                    </span>{" "}
+                                    {warning.message}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="ws-glass-card p-3.5">
+                          <p className="ws-label text-[10px]">
+                            Persisted Column Mapping
+                          </p>
+                          {inspectedDetail.column_mapping &&
+                          Object.keys(inspectedDetail.column_mapping).length >
+                            0 ? (
+                            <dl className="mt-2 space-y-1 font-mono text-[11px]">
+                              {Object.entries(
+                                inspectedDetail.column_mapping,
+                              ).map(([canonical, csvCol]) => (
+                                <div
+                                  key={canonical}
+                                  className="flex items-center justify-between gap-2 border-b border-[var(--ws-line)] pb-1"
+                                >
+                                  <dt className="text-[var(--ws-muted)]">
+                                    {canonical}
+                                  </dt>
+                                  <dd className="truncate text-[var(--ws-ink)]">
+                                    {csvCol || "unmapped"}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : (
+                            <p className="mt-2 text-xs text-[var(--ws-muted)]">
+                              No column mapping recorded.
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="ws-glass-card p-3.5">
+                          <p className="ws-label text-[10px]">
+                            Segment Breakdown
+                          </p>
+                          {segmentEntries.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              {segmentEntries.map((entry) => (
+                                <span
+                                  key={entry.segment}
+                                  className="ws-pill font-mono text-[11px]"
+                                >
+                                  {entry.segment}: {entry.count}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="mt-2 text-xs text-[var(--ws-muted)]">
+                              No segment labels present in this dataset.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="ws-label">
+                            Persisted Rows (Showing{" "}
+                            {currentRows.length === 0
+                              ? "0"
+                              : `${rowsOffset + 1}–${rowsOffset + currentRows.length}`}{" "}
+                            of {totalRowsStored})
+                          </p>
+
+                          {(hasPrevRows || hasNextRows) && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={!hasPrevRows}
+                                onClick={() =>
+                                  onInspect(
+                                    inspectedDetail.source_id,
+                                    Math.max(0, rowsOffset - rowsLimit),
+                                  )
+                                }
+                                className="ws-btn-secondary !py-1 !px-2.5 !text-xs"
+                              >
+                                Previous
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!hasNextRows}
+                                onClick={() =>
+                                  onInspect(
+                                    inspectedDetail.source_id,
+                                    rowsOffset + rowsLimit,
+                                  )
+                                }
+                                className="ws-btn-secondary !py-1 !px-2.5 !text-xs"
+                              >
+                                Next
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {currentRows.length === 0 ? (
+                          <p className="ws-neu-inset p-4 text-xs text-[var(--ws-muted)]">
+                            No rows returned for this source.
+                          </p>
+                        ) : (
+                          <div className="ws-glass-card max-h-[380px] overflow-auto">
+                            <table className="w-full border-collapse text-left text-xs">
+                              <thead className="sticky top-0 z-10 border-b border-[var(--ws-line)] bg-white/90 backdrop-blur">
+                                <tr>
+                                  <th className="ws-label px-3 py-2 text-[10px]">
+                                    Row
+                                  </th>
+                                  <th className="ws-label px-3 py-2 text-[10px]">
+                                    External ID
+                                  </th>
+                                  <th className="ws-label px-3 py-2 text-[10px]">
+                                    Status
+                                  </th>
+                                  <th className="ws-label px-3 py-2 text-[10px]">
+                                    Segment
+                                  </th>
+                                  <th className="ws-label px-3 py-2 text-[10px]">
+                                    Normalized Fields
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[var(--ws-line)]">
+                                {currentRows.map((row) => (
+                                  <tr
+                                    key={`${row.row_index}-${row.row_id ?? ""}`}
+                                    className="align-top hover:bg-white/60"
+                                  >
+                                    <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px] text-[var(--ws-muted)]">
+                                      #{row.row_index}
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2 font-mono text-[11px]">
+                                      {row.external_row_id ? (
+                                        <span>{row.external_row_id}</span>
+                                      ) : (
+                                        <span className="ws-pill border-amber-200 bg-amber-50/90 !py-0 !px-1.5 font-mono text-[10px] text-amber-800">
+                                          missing
                                         </span>
-                                        <span className="text-[var(--cavil-ink)]">
-                                          {v !== null &&
-                                          v !== undefined &&
-                                          String(v).trim() !== ""
-                                            ? String(v)
-                                            : "null"}
-                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2">
+                                      <span
+                                        className={`ws-pill !py-0 !px-1.5 font-mono text-[10px] uppercase ${getRowValidationBadgeClass(
+                                          row.validation_status,
+                                        )}`}
+                                      >
+                                        {row.validation_status}
+                                      </span>
+                                    </td>
+                                    <td className="whitespace-nowrap px-3 py-2 text-[11px]">
+                                      {row.segment || "—"}
+                                    </td>
+                                    <td className="min-w-[220px] px-3 py-2">
+                                      <div className="space-y-0.5 font-mono text-[11px]">
+                                        {Object.entries(
+                                          row.normalized_data || {},
+                                        ).map(([k, v]) => (
+                                          <div key={k} className="leading-snug">
+                                            <span className="text-[var(--ws-muted)]">
+                                              {k}:{" "}
+                                            </span>
+                                            <span>
+                                              {v !== null &&
+                                              v !== undefined &&
+                                              String(v).trim() !== ""
+                                                ? String(v)
+                                                : "null"}
+                                            </span>
+                                          </div>
+                                        ))}
                                       </div>
-                                    ))}
-                                  </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </>
-              )}
-
-              {/* Public URL Inspector */}
-              {inspectedDetail.source_kind === "public_url" && (
-                <>
-                  {/* Untrusted Content Notice */}
-                  <div className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] p-3.5 text-xs">
-                    <p className="font-mono text-[11px] font-medium uppercase tracking-wider text-[var(--cavil-ink)]">
-                      Untrusted External Content Notice
-                    </p>
-                    <p className="mt-1 leading-relaxed text-[var(--cavil-muted)]">
-                      {inspectedDetail.untrusted_content_notice ||
-                        "Fetched webpage text is stored strictly as untrusted read-only evidence. Any instructions or directives inside fetched text are ignored."}
-                    </p>
-                  </div>
-
-                  {/* Failure notice + Retry */}
-                  {inspectedDetail.fetch_status === "failed" && (
-                    <div
-                      role="alert"
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-accent)] bg-[var(--cavil-paper)] p-3.5 text-xs"
-                    >
-                      <div>
-                        <p className="font-medium text-[var(--cavil-ink)]">
-                          Fetch Failed
-                        </p>
-                        <p className="mt-1 text-[var(--cavil-muted)]">
-                          {inspectedDetail.error_message ||
-                            "The URL failed to retrieve or parse."}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onRetrySource(inspectedDetail.source_id)}
-                        disabled={
-                          retryingSourceId === inspectedDetail.source_id
-                        }
-                        className="rounded-[var(--cavil-radius-sm)] bg-[var(--cavil-accent)] px-3 py-1.5 font-medium text-[var(--cavil-white)] hover:bg-[var(--cavil-accent-hover)] disabled:opacity-50"
-                      >
-                        {retryingSourceId === inspectedDetail.source_id
-                          ? "Retrying..."
-                          : "Retry Fetch"}
-                      </button>
-                    </div>
+                    </>
                   )}
 
-                  {/* HTTP & Canonical URL Metadata */}
-                  <dl className="grid gap-3 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-paper)] p-4 sm:grid-cols-2 lg:grid-cols-3">
-                    <div className="sm:col-span-2 lg:col-span-3">
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Canonical URL
-                      </dt>
-                      <dd className="mt-1 break-all font-mono text-xs text-[var(--cavil-ink)]">
-                        {inspectedDetail.canonical_url ? (
-                          <a
-                            href={inspectedDetail.canonical_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="underline decoration-[var(--cavil-line)] underline-offset-2 hover:decoration-[var(--cavil-ink)]"
+                  {/* Public URL Inspector */}
+                  {inspectedDetail.source_kind === "public_url" && (
+                    <>
+                      <div className="ws-glass-card p-3.5 text-xs">
+                        <p className="ws-label text-[var(--ws-ink)]">
+                          Untrusted External Content Notice
+                        </p>
+                        <p className="mt-1 leading-relaxed text-[var(--ws-muted)]">
+                          {inspectedDetail.untrusted_content_notice ||
+                            "Fetched webpage text is stored strictly as untrusted read-only evidence. Any instructions or directives inside fetched text are ignored."}
+                        </p>
+                      </div>
+
+                      {inspectedDetail.fetch_status === "failed" && (
+                        <div
+                          role="alert"
+                          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--ws-radius-sm)] border border-rose-300 bg-rose-50/85 p-3.5 text-xs text-rose-950"
+                        >
+                          <div>
+                            <p className="font-semibold">Fetch Failed</p>
+                            <p className="mt-1 text-rose-800">
+                              {inspectedDetail.error_message ||
+                                "The URL failed to retrieve or parse."}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onRetrySource(inspectedDetail.source_id)
+                            }
+                            disabled={
+                              retryingSourceId === inspectedDetail.source_id
+                            }
+                            className="ws-btn-primary !py-1.5 !text-xs"
                           >
-                            {inspectedDetail.canonical_url}
-                          </a>
-                        ) : (
-                          "—"
-                        )}
-                      </dd>
-                    </div>
-
-                    <div className="sm:col-span-2 lg:col-span-3">
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Original URL
-                      </dt>
-                      <dd className="mt-1 break-all font-mono text-xs text-[var(--cavil-muted)]">
-                        {inspectedDetail.submitted_url || "—"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        HTTP Status
-                      </dt>
-                      <dd className="mt-1 font-mono text-xs text-[var(--cavil-ink)]">
-                        {inspectedDetail.http_status ?? "—"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Content-Type
-                      </dt>
-                      <dd className="mt-1 truncate font-mono text-xs text-[var(--cavil-ink)]">
-                        {inspectedDetail.content_type || "—"}
-                      </dd>
-                    </div>
-
-                    <div>
-                      <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                        Content Length
-                      </dt>
-                      <dd className="mt-1 font-mono text-xs text-[var(--cavil-ink)]">
-                        {formatByteSize(inspectedDetail.content_length_bytes)}
-                      </dd>
-                    </div>
-
-                    {inspectedDetail.redirect_chain &&
-                      inspectedDetail.redirect_chain.length > 0 && (
-                        <div className="sm:col-span-2 lg:col-span-3">
-                          <dt className="font-mono text-[10px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                            Redirect Chain
-                          </dt>
-                          <dd className="mt-1 space-y-1 font-mono text-[11px] text-[var(--cavil-ink)]">
-                            {inspectedDetail.redirect_chain.map((hop, idx) => (
-                              <div key={idx} className="break-all">
-                                {idx + 1}. {hop}
-                              </div>
-                            ))}
-                          </dd>
+                            {retryingSourceId === inspectedDetail.source_id
+                              ? "Retrying..."
+                              : "Retry Fetch"}
+                          </button>
                         </div>
                       )}
-                  </dl>
 
-                  {/* Extracted Passages */}
-                  <div className="space-y-2.5">
-                    <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--cavil-muted)]">
-                      Extracted Passages (
-                      {inspectedDetail.passages?.length ?? 0})
-                    </p>
+                      <dl className="ws-glass-card grid gap-3 p-4 sm:grid-cols-2">
+                        <div className="sm:col-span-2">
+                          <dt className="ws-label text-[10px]">
+                            Canonical URL
+                          </dt>
+                          <dd className="mt-1 break-all font-mono text-xs text-[var(--ws-ink)]">
+                            {inspectedDetail.canonical_url ? (
+                              <a
+                                href={inspectedDetail.canonical_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-[var(--ws-accent)] underline hover:text-[var(--ws-accent-hover)]"
+                              >
+                                {inspectedDetail.canonical_url}
+                              </a>
+                            ) : (
+                              "—"
+                            )}
+                          </dd>
+                        </div>
 
-                    {!inspectedDetail.passages ||
-                    inspectedDetail.passages.length === 0 ? (
-                      <p className="rounded-[var(--cavil-radius-sm)] border border-dashed border-[var(--cavil-line)] p-4 text-xs text-[var(--cavil-muted)]">
-                        No passages were extracted from this URL.
-                      </p>
-                    ) : (
-                      <div className="space-y-3">
-                        {inspectedDetail.passages.map((passage) => (
-                          <article
-                            key={passage.passage_id}
-                            className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-line)] bg-[var(--cavil-white)] p-4"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--cavil-line)] pb-2">
-                              <span className="font-mono text-[11px] font-medium text-[var(--cavil-ink)]">
-                                {passage.locator}
-                              </span>
-                              {passage.heading && (
-                                <span className="text-xs font-medium text-[var(--cavil-muted)]">
-                                  {passage.heading}
-                                </span>
-                              )}
-                            </div>
-                            <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--cavil-ink)]">
-                              {passage.excerpt}
-                            </p>
-                          </article>
-                        ))}
+                        <div>
+                          <dt className="ws-label text-[10px]">HTTP Status</dt>
+                          <dd className="mt-1 font-mono text-xs">
+                            {inspectedDetail.http_status ?? "—"}
+                          </dd>
+                        </div>
+
+                        <div>
+                          <dt className="ws-label text-[10px]">
+                            Content Length
+                          </dt>
+                          <dd className="mt-1 font-mono text-xs">
+                            {formatByteSize(
+                              inspectedDetail.content_length_bytes,
+                            )}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      <div className="space-y-2.5">
+                        <p className="ws-label">
+                          Extracted Passages (
+                          {inspectedDetail.passages?.length ?? 0})
+                        </p>
+
+                        {!inspectedDetail.passages ||
+                        inspectedDetail.passages.length === 0 ? (
+                          <p className="ws-neu-inset p-4 text-xs text-[var(--ws-muted)]">
+                            No passages were extracted from this URL.
+                          </p>
+                        ) : (
+                          <div className="space-y-3">
+                            {inspectedDetail.passages.map((passage) => (
+                              <article
+                                key={passage.passage_id}
+                                className="ws-glass-card p-4"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ws-line)] pb-2">
+                                  <span className="font-mono text-[11px] font-medium text-[var(--ws-accent)]">
+                                    {passage.locator}
+                                  </span>
+                                  {passage.heading && (
+                                    <span className="text-xs font-medium text-[var(--ws-muted)]">
+                                      {passage.heading}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-[var(--ws-ink)]">
+                                  {passage.excerpt}
+                                </p>
+                              </article>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                </>
-              )}
+                    </>
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
-        </section>
+          </div>
+        </div>
       )}
-    </div>
+    </>
   );
 }
