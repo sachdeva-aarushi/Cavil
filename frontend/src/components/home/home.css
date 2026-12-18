@@ -1,0 +1,56 @@
+/* Scoped to .cavil-site: nothing here touches the dashboard or other routes. */
+.cavil-site {
+  --white: #ffffff;
+  --mist: #f5f8fe;
+  --sky: #e8f0fd;
+  --sky-2: #cfe1fb;
+  --blue: #2f6beb;
+  --blue-soft: #7fa8f2;
+  --violet: #6c5ce7;
+  --lavender: #d9d4fb;
+  --ink: #0e1330;
+  --graphite: #4a5170;
+  --border: #e1e7f5;
+  --blue-wash: rgba(47, 107, 235, 0.16);
+  --violet-wash: rgba(108, 92, 231, 0.16);
+  background: var(--white);
+  color: var(--ink);
+  font-family: var(--font-home-body), system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.cavil-site *,
+.cavil-site *::before,
+.cavil-site *::after {
+  box-sizing: border-box;
+}
+.cavil-site .display {
+  font-family: var(--font-home-display), "Iowan Old Style", Georgia, serif;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.98;
+}
+.cavil-site a {
+  color: inherit;
+  text-decoration: none;
+}
+.cavil-site :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+.cavil-site ::selection {
+  background: var(--sky-2);
+  color: var(--ink);
+}
+html:has(.cavil-site) {
+  scroll-behavior: smooth;
+}
+.cavil-site section[id] {
+  scroll-margin-top: 72px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.cavil-site) {
+    scroll-behavior: auto;
+  }
+}
