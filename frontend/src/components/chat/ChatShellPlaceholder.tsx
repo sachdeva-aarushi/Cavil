@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { CavilMark } from "@/components/brand/CavilMark";
-import { WireframeWave } from "@/components/brand/WireframeWave";
 
 const SUGGESTED_PROMPTS = [
   {
@@ -46,11 +45,6 @@ export function ChatShellPlaceholder() {
 
   return (
     <div className="relative flex min-h-screen flex-col bg-[var(--cavil-black)] text-[var(--cavil-white)]">
-      {/* Low-opacity ambient wireframe wave */}
-      <div className="pointer-events-none fixed inset-0 z-0">
-        <WireframeWave variant="ambient" />
-      </div>
-
       {/* Header */}
       <header className="relative z-10 border-b border-[var(--cavil-dark-line)] bg-[var(--cavil-black)]/90 backdrop-blur-sm">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-4">

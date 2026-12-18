@@ -1,7 +1,15 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
-import { DrawRule, EASE, Label, Rise, Shell, WordsIn } from "../shared";
+import { motion } from "framer-motion";
+import {
+  DrawRule,
+  EASE,
+  Label,
+  Rise,
+  Shell,
+  useReducedMotionPreference,
+  WordsIn,
+} from "../shared";
 
 const SUPPORT = [
   "Teams asking for scheduled reports in admin tools",
@@ -25,7 +33,7 @@ function Lane({
   tone: "blue" | "violet";
   from: number;
 }) {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionPreference() !== false;
   const color = tone === "blue" ? "var(--blue)" : "var(--violet)";
   return (
     <motion.div

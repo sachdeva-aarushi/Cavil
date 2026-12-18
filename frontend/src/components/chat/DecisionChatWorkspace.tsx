@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AmbientOrb } from "@/components/workspace/AmbientOrb";
 import {
   WorkspaceShell,
   type WorkspaceStatusPill,
@@ -633,16 +632,6 @@ export function DecisionChatWorkspace({
             : "h-[calc(100vh-7.5rem)]"
         }`}
       >
-        {/* Background subtle orb for Welcome State */}
-        {showWelcome && (
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute left-1/2 top-6 -translate-x-1/2 opacity-40"
-          >
-            <AmbientOrb size="md" parallax={false} />
-          </div>
-        )}
-
         {/* Top Context / Investigation Switcher Bar */}
         <div className="relative z-10 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

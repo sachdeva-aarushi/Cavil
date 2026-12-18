@@ -173,34 +173,6 @@
   cursor: not-allowed;
 }
 
-/* Ambient orb float animation */
-@keyframes ws-orb-float {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(0, -10px, 0) scale(1.015);
-  }
-}
-
-@keyframes ws-orb-ring-spin {
-  0% {
-    transform: rotate(0deg);
-  }
-  100% {
-    transform: rotate(360deg);
-  }
-}
-
-.cavil-workspace .ws-orb-float {
-  animation: ws-orb-float 11s ease-in-out infinite;
-}
-
-.cavil-workspace .ws-orb-ring {
-  transform-origin: center;
-  animation: ws-orb-ring-spin 42s linear infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .cavil-workspace *,
   .cavil-workspace *::before,
@@ -209,10 +181,5 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
-  }
-
-  .cavil-workspace .ws-orb-float,
-  .cavil-workspace .ws-orb-ring {
-    animation: none !important;
   }
 }

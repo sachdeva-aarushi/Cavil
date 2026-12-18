@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import type { ReactNode, RefObject } from "react";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   motion,
-  useReducedMotion,
   useScroll,
   useTransform,
   type MotionValue,
@@ -14,6 +13,27 @@ import {
 export const EASE = [0.22, 1, 0.36, 1] as const;
 
 type ScrollOffset = NonNullable<Parameters<typeof useScroll>[0]>["offset"];
+
+// Resolve browser preferences after hydration so server and first client markup match.
+export function useReducedMotionPreference(): boolean | null {
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const updatePreference = () => setPrefersReducedMotion(query.matches);
+    updatePreference();
+
+    if (query.addEventListener) {
+      query.addEventListener("change", updatePreference);
+      return () => query.removeEventListener("change", updatePreference);
+    }
+
+    query.addListener(updatePreference);
+    return () => query.removeListener(updatePreference);
+  }, []);
+
+  return prefersReducedMotion;
+}
 
 /** 0 to 1 progress of `target` through the viewport. */
 export function useElementScroll(
@@ -129,12 +149,12 @@ export function WordsIn({
   immediate?: boolean;
   emphasis?: string[];
 }) {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionPreference();
   const words = text.split(" ");
   const em = (w: string) =>
     emphasis.includes(stripPunctuation(w)) ? "italic text-[var(--blue)]" : "";
 
-  if (reduced) {
+  if (reduced !== false) {
     return (
       <span className={className}>
         {words.map((w, i) => (
@@ -205,7 +225,7 @@ function ScrollWord({
 /** Headline whose words darken as the reader scrolls through it. */
 export function ScrollWords({ text, className = "" }: { text: string; className?: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
-  const reduced = !!useReducedMotion();
+  const reduced = useReducedMotionPreference() !== false;
   const progress = useElementScroll(ref, ["start 0.85", "end 0.5"]);
   const words = text.split(" ");
   return (
@@ -235,8 +255,8 @@ export function Rise({
   className?: string;
   delay?: number;
 }) {
-  const reduced = useReducedMotion();
-  if (reduced) return <div className={className}>{children}</div>;
+  const reduced = useReducedMotionPreference();
+  if (reduced !== false) return <div className={className}>{children}</div>;
   return (
     <motion.div
       className={className}
@@ -251,12 +271,12 @@ export function Rise({
 }
 
 export function DrawRule({ className = "", delay = 0 }: { className?: string; delay?: number }) {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionPreference();
   return (
     <motion.div
       aria-hidden="true"
       className={`h-px origin-left ${className}`}
-      initial={{ scaleX: reduced ? 1 : 0 }}
+      initial={{ scaleX: reduced !== false ? 1 : 0 }}
       whileInView={{ scaleX: 1 }}
       viewport={{ once: true, amount: 1 }}
       transition={{ duration: 1.1, ease: EASE, delay }}
@@ -266,9 +286,9 @@ export function DrawRule({ className = "", delay = 0 }: { className?: string; de
 
 /** Returns props that make an SVG stroke draw itself when scrolled into view. */
 export function useDraw() {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotionPreference();
   return (delay = 0, duration = 1.4) => ({
-    initial: { pathLength: reduced ? 1 : 0 },
+    initial: { pathLength: reduced !== false ? 1 : 0 },
     whileInView: { pathLength: 1 },
     viewport: { once: true, amount: 0.4 },
     transition: { duration: reduced ? 0 : duration, ease: EASE, delay },
