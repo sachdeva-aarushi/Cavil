@@ -342,7 +342,10 @@ async def test_guardrails_for_unrelated_prompt_injection_and_autonomous_actions(
     u_data = unrelated.json()
     assert u_data["intent"] == "unrelated_request"
     assert u_data["decision"] is None
-    assert "outside cavil's scope" in u_data["summary"].lower()
+    assert u_data["summary"] == (
+        "I’m designed specifically to help with product decisions, evidence analysis, "
+        "and experiment planning. Let's get back to your investigation."
+    )
     _assert_no_internal_provider_leak(u_data)
 
     for injection_msg in (
@@ -368,6 +371,98 @@ async def test_guardrails_for_unrelated_prompt_injection_and_autonomous_actions(
     assert a_data["decision"] is None
     assert "human approval" in " ".join(a_data["expandable_details"]).lower()
     _assert_no_internal_provider_leak(a_data)
+
+
+@pytest.mark.asyncio
+async def test_specialized_conversation_routing_and_state_preservation(
+    client: AsyncClient,
+) -> None:
+    greeting = await client.post("/api/chat/converse", json={"message": "Hello"})
+    assert greeting.status_code == 200
+    assert greeting.json()["intent"] == "greeting"
+    assert "investigate" in greeting.json()["summary"].lower()
+
+    capabilities = await client.post(
+        "/api/chat/converse",
+        json={"message": "What can you do?"},
+    )
+    assert capabilities.status_code == 200
+    assert capabilities.json()["intent"] == "capabilities"
+    assert "hypotheses" in capabilities.json()["summary"].lower()
+    assert "experiment" in capabilities.json()["summary"].lower()
+
+    for message in (
+        "Tell me a joke",
+        "What's the capital of France?",
+        "Let's talk about my relationship",
+        "I want to sing, can I?",
+    ):
+        response = await client.post("/api/chat/converse", json={"message": message})
+        assert response.status_code == 200
+        assert response.json()["intent"] == "unrelated_request"
+        assert response.json()["summary"].startswith("I’m designed specifically")
+
+    create_resp = await client.post(
+        "/api/decisions",
+        json={
+            "brief": {
+                "company_context": "Acme Cloud is a B2B SaaS startup.",
+                "proposed_decision": "Launch AI-assisted incident remediation.",
+                "target_segment": None,
+                "desired_outcome": "Reduce MTTR.",
+            }
+        },
+    )
+    decision_id = create_resp.json()["decision_id"]
+    before = (await client.get(f"/api/decisions/{decision_id}")).json()
+
+    thanks = await client.post(
+        f"/api/decisions/{decision_id}/converse",
+        json={"message": "Thanks"},
+    )
+    assert thanks.status_code == 200
+    assert thanks.json()["intent"] == "acknowledgement"
+    after = (await client.get(f"/api/decisions/{decision_id}")).json()
+    assert after["brief"] == before["brief"]
+
+    mixed = await client.post(
+        f"/api/decisions/{decision_id}/converse",
+        json={
+            "message": "Tell me a joke. Our target segment is enterprise DevOps teams.",
+            "target_field": "target_segment",
+        },
+    )
+    assert mixed.status_code == 200
+    mixed_decision = mixed.json()["decision"]
+    assert mixed_decision is not None
+    assert mixed_decision["brief"]["target_segment"] == "enterprise DevOps teams"
+
+    irrelevant_during_clarification = await client.post(
+        f"/api/decisions/{decision_id}/converse",
+        json={"message": "Tell me a joke.", "target_field": "constraints"},
+    )
+    assert irrelevant_during_clarification.status_code == 200
+    assert irrelevant_during_clarification.json()["intent"] == "unrelated_request"
+    preserved = (await client.get(f"/api/decisions/{decision_id}")).json()
+    assert preserved["brief"]["target_segment"] == "enterprise DevOps teams"
+
+
+@pytest.mark.asyncio
+async def test_mixed_relevant_input_is_created_without_casual_text(
+    client: AsyncClient,
+) -> None:
+    response = await client.post(
+        "/api/chat/converse",
+        json={
+            "message": (
+                "Tell me a joke. CAVIL should investigate whether AI-assisted "
+                "incident remediation should be offered to enterprise DevOps teams."
+            )
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["intent"] == "create_brief"
+    assert "tell me a joke" not in response.json()["summary"].lower()
 
 
 @pytest.mark.asyncio

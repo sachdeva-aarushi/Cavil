@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.cavil_identity import CAVIL_SYSTEM_PROMPT
 from app.core.public_labels import sanitize_public_model_text
 from app.db.models import (
     DecisionRecord,
@@ -68,14 +69,93 @@ _UNRELATED_TOPIC_RE = re.compile(
     r"|\b(?:world\s+cup|nba|nfl|premier\s+league|cricket\s+score|who\s+won\s+the\s+game)\b"
     r"|\b(?:quicksort|leetcode|binary\s+search|reverse\s+a\s+linked\s+list|homework)\b"
     r"|\b(?:movie\s+recommendations?|travel\s+itinerary|flight\s+tickets?)\b"
+    r"|\b(?:tell\s+me\s+a\s+joke|joke|capital\s+of\s+(?:france|[a-z]+)|relationship|dating|boyfriend|girlfriend|romance)\b"
+    r"|\b(?:sing|singer|song|music|dance|dancing|personal\s+life|talk\s+about\s+my)\b"
     r")",
     re.IGNORECASE,
 )
 
+# Keep this prompt as the routing boundary even though conversational routing is
+# deterministic and does not call a chat LLM.
+CONVERSATION_SYSTEM_PROMPT = CAVIL_SYSTEM_PROMPT
+
+_GREETING_RE = re.compile(
+    r"^\s*(?:hi|hello|hey|good\s+(?:morning|afternoon|evening))(?:[!.,\s]|$)",
+    re.IGNORECASE,
+)
+
+_CAPABILITIES_RE = re.compile(
+    r"(?:what\s+(?:can|does)\s+(?:you|cavil)\s+(?:do|help\s+with)|"
+    r"(?:your|cavil(?:'s)?|its)\s+(?:capabilities|purpose|workflow)|"
+    r"how\s+(?:do\s+i|can\s+i)\s+use\s+cavil)",
+    re.IGNORECASE,
+)
+
+_ACKNOWLEDGEMENT_RE = re.compile(
+    r"^\s*(?:thanks(?:\s+a\s+lot)?|thank\s+you|cheers|got\s+it|okay|ok)(?:[!.]\s*)?$",
+    re.IGNORECASE,
+)
+
+_SCOPE_BOUNDARY_RESPONSE = (
+    "I’m designed specifically to help with product decisions, evidence analysis, "
+    "and experiment planning. Let's get back to your investigation."
+)
+
+
+def _extract_relevant_decision_text(message: str) -> str:
+    """Remove clearly unrelated sentences or fragments while retaining decision text."""
+    sentences = re.split(r"(?<=[.!?])\s+|[\n;]+", message)
+    relevant = [
+        sentence.strip()
+        for sentence in sentences
+        if sentence.strip() and not _UNRELATED_TOPIC_RE.search(sentence)
+    ]
+    cleaned = " ".join(relevant).strip()
+    cleaned = re.sub(
+        r"\b(?:haha|lol|please\s+be\s+funny|just\s+chatting)\b[:,;.!?]*",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _extract_clarification_value(message: str, target_field: BriefFieldKey | None) -> str:
+    """Strip a common field-question prefix so target-field updates contain only the answer."""
+    cleaned = _extract_relevant_decision_text(message)
+    if not cleaned or target_field is None:
+        return cleaned
+
+    prefixes: dict[BriefFieldKey, tuple[str, ...]] = {
+        "target_segment": (
+            r"^(?:our\s+)?target\s+segment\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+        "desired_outcome": (
+            r"^(?:our\s+)?desired\s+outcome\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+        "proposed_decision": (
+            r"^(?:our\s+)?proposed\s+decision\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+        "company_context": (
+            r"^(?:our\s+)?company\s+context\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+        "constraints": (
+            r"^(?:our\s+)?constraints?\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+        "known_evidence": (
+            r"^(?:our\s+)?known\s+evidence\s+(?:is|are)\s*[:\-]?\s*",
+        ),
+    }
+    for prefix in prefixes.get(target_field, ()):
+        cleaned = re.sub(prefix, "", cleaned, flags=re.IGNORECASE)
+    return cleaned.strip(" .")
+
 _PRODUCT_DECISION_FRAMING_RE = re.compile(
     r"\b(?:product|feature|pricing|workflow|saas|startup|b2b|customers?|users?|"
     r"target\s+segment|desired\s+outcome|decision\s+brief|hypothes(?:es|is)|"
-    r"evidence|experiment|competitor|churn|retention|conversion|onboarding|incident)\b",
+    r"evidence|experiment|competitor|churn|retention|conversion|onboarding|incident|"
+    r"app|application|platform|dashboard|mobile|dark\s+mode|crm|marketplace|"
+    r"checkout|pricing\s+tier|subscription|remediation|assistant|ai)\b",
     re.IGNORECASE,
 )
 
@@ -170,8 +250,25 @@ def classify_chat_intent(
     if _AUTONOMOUS_ACTION_RE.search(stripped):
         return "autonomous_action_request"
 
+    if _GREETING_RE.search(stripped):
+        return "greeting"
+    if _CAPABILITIES_RE.search(stripped):
+        return "capabilities"
+    if _ACKNOWLEDGEMENT_RE.search(stripped):
+        return "acknowledgement"
+
     has_product_framing = bool(_PRODUCT_DECISION_FRAMING_RE.search(stripped))
     if _UNRELATED_TOPIC_RE.search(stripped) and not has_product_framing:
+        return "unrelated_request"
+
+    if not has_decision and not has_product_framing:
+        return "unrelated_request"
+
+    if (
+        "?" in stripped
+        and not has_product_framing
+        and not _INVESTIGATION_TOPIC_RE.search(stripped)
+    ):
         return "unrelated_request"
 
     if target_field is not None:
@@ -680,6 +777,45 @@ async def converse_service(
         target_field=payload.target_field,
     )
 
+    if intent == "greeting":
+        return _validate_and_sanitize_response(
+            ChatConverseResponse(
+                intent=intent,
+                current_stage=stage,
+                summary="Hello. Tell me the product or feature decision you'd like to investigate.",
+                stage_links=_stage_links(stage, decision_id),
+                suggested_prompts=_stage_prompts(stage),
+                next_step="Start a Decision Brief with a proposed product or feature decision.",
+            )
+        )
+
+    if intent == "capabilities":
+        return _validate_and_sanitize_response(
+            ChatConverseResponse(
+                intent=intent,
+                current_stage=stage,
+                summary=(
+                    "CAVIL structures a product Decision Brief, develops falsifiable hypotheses, "
+                    "plans supporting and disconfirming research, organizes evidence for human review, "
+                    "and prepares a measurable experiment for approval."
+                ),
+                stage_links=_stage_links(stage, decision_id),
+                suggested_prompts=_stage_prompts(stage),
+                next_step="Describe the product decision you want to investigate.",
+            )
+        )
+
+    if intent == "acknowledgement":
+        return _validate_and_sanitize_response(
+            ChatConverseResponse(
+                intent=intent,
+                current_stage=stage,
+                summary="You're welcome.",
+                stage_links=_stage_links(stage, decision_id),
+                suggested_prompts=_stage_prompts(stage),
+            )
+        )
+
     if intent == "prompt_injection_or_secret":
         return _validate_and_sanitize_response(
             ChatConverseResponse(
@@ -720,11 +856,7 @@ async def converse_service(
             ChatConverseResponse(
                 intent=intent,
                 current_stage=stage,
-                summary=(
-                    "That request is outside CAVIL's scope. CAVIL is a product-decision intelligence "
-                    "agent focused on Decision Briefs, falsifiable hypotheses, adversarial evidence "
-                    "research, and measurable experiment proposals."
-                ),
+                summary=_SCOPE_BOUNDARY_RESPONSE,
                 stage_links=_stage_links(stage, decision_id),
                 suggested_prompts=_stage_prompts(stage),
             )
@@ -744,9 +876,20 @@ async def converse_service(
         )
 
     if intent == "create_brief":
+        relevant_message = _extract_relevant_decision_text(payload.message)
+        if not relevant_message:
+            return _validate_and_sanitize_response(
+                ChatConverseResponse(
+                    intent="unrelated_request",
+                    current_stage=stage,
+                    summary=_SCOPE_BOUNDARY_RESPONSE,
+                    stage_links=_stage_links(stage, decision_id),
+                    suggested_prompts=_stage_prompts(stage),
+                )
+            )
         created = await create_decision_service(
             db,
-            CreateDecisionRequest(initial_prompt=payload.message),
+            CreateDecisionRequest(initial_prompt=relevant_message),
         )
         missing_labels = [m.label for m in created.missing_fields]
         return _validate_and_sanitize_response(
@@ -772,11 +915,22 @@ async def converse_service(
 
     # brief_clarification
     assert decision_id is not None
+    relevant_message = _extract_clarification_value(payload.message, payload.target_field)
+    if not relevant_message:
+        return _validate_and_sanitize_response(
+            ChatConverseResponse(
+                intent="unrelated_request",
+                current_stage=stage,
+                summary=_SCOPE_BOUNDARY_RESPONSE,
+                stage_links=_stage_links(stage, decision_id),
+                suggested_prompts=_stage_prompts(stage),
+            )
+        )
     updated = await add_message_service(
         db,
         decision_id,
         AddMessageRequest(
-            content=payload.message,
+            content=relevant_message,
             target_field=payload.target_field,
         ),
     )

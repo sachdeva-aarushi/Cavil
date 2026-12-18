@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field
 from app.schemas.decision import BriefFieldKey, DecisionDetailResponse
 
 ChatIntent = Literal[
+    "greeting",
+    "capabilities",
+    "acknowledgement",
     "prompt_injection_or_secret",
     "autonomous_action_request",
     "unrelated_request",

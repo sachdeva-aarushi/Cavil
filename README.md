@@ -280,49 +280,88 @@ CAVIL's primary development path runs locally. The commands below use **Windows 
 ### Prerequisites
 
 - Python 3.11
-- Node.js and npm
+- Node.js 20.9+ and npm (Next.js 16.5.2 requires Node.js 20.9 or newer)
 - [Ollama](https://ollama.com/download)
 - Git
+
+Verify the required runtimes:
+
+```bash
+python --version   # or py -3.11 --version on Windows
+node --version
+npm --version
+ollama --version
+``
 
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_CAVIL_REPOSITORY_URL>
+git clone https://github.com/sachdeva-aarushi/Cavil.git
 cd Cavil
 ```
 
 ### 2. Install and start the local reasoning model
+
+Install Ollama using the official installer/package for your operating system from
+<https://ollama.com/download>, then start Ollama Desktop or the Ollama service.
+The Ollama API should be available at `http://127.0.0.1:11434`.
+
+Download the repository-configured reasoning model:
 
 ```bash
 ollama pull qwen3:4b
 ollama list
 ```
 
-Start the Ollama desktop application on Windows. If its service is not already running, start it in a separate terminal:
+If Ollama is not already running, start it in a separate terminal:
 
 ```bash
 ollama serve
 ```
 
-Verify the local API is available:
+Desktop applications normally start the service automatically. Verify the
+installed model and API:
 
 ```bash
+ollama list
 curl http://127.0.0.1:11434/api/tags
 ```
 
+`qwen3:4b` must appear in `ollama list`. Keep the Ollama service running for
+model-backed CAVIL requests.
+
 ### 3. Configure the backend
 
-From the repository root:
+From the repository root, create a Python 3.11 virtual environment.
+
+**Windows Git Bash**
 
 ```bash
 cd backend
 py -3.11 -m venv .venv
 source .venv/Scripts/activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
-pip install -r requirements-ai.txt
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-ai.txt
+python -m pip install pytest pytest-asyncio
 cp -n .env.example .env
 ```
+
+**macOS/Linux**
+
+```bash
+cd backend
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-ai.txt
+python -m pip install pytest pytest-asyncio
+cp -n .env.example .env
+```
+
+`pytest` and `pytest-asyncio` are used by the test suite but are not included in
+the backend requirements files, so install them explicitly for tests.
 
 Review `backend/.env` and confirm the local model and database settings:
 
@@ -332,9 +371,23 @@ OLLAMA_BASE_URL=http://127.0.0.1:11434
 OLLAMA_CHAT_MODEL=qwen3:4b
 OLLAMA_TIMEOUT_SECONDS=120
 NLI_MODEL=cross-encoder/nli-deberta-v3-small
+HF_HOME=../.cache/huggingface
 ```
 
-The first NLI model use may download model files to the configured Hugging Face cache. Keep the local model cache and database out of version control.
+CAVIL lazily initializes DeBERTa NLI
+(`cross-encoder/nli-deberta-v3-small`) through `sentence-transformers` when
+evidence verification requires it. `HF_HOME=../.cache/huggingface` from
+`backend/` uses `Cavil/.cache/huggingface` as the Hugging Face cache.
+
+The first NLI initialization may download model configuration, tokenizer and
+weight files if they are not already cached. This requires internet access and
+sufficient disk space. If the local NLI model cannot be loaded, CAVIL can mark
+evidence unavailable or unverified rather than claim successful verification.
+
+The repository configuration also supports `NLI_REVISION`, but
+`backend/.env.example` does not provide a revision. Do not invent a pin; use a
+maintainer-approved revision if one is supplied. With no `NLI_REVISION`, the
+repository model-readiness check reports that NLI is not pinned.
 
 ### 4. Configure the frontend
 
@@ -342,14 +395,14 @@ Open a new terminal at the repository root:
 
 ```bash
 cd frontend
-npm install
+npm ci
 cp -n .env.example .env.local
 ```
 
 Confirm `frontend/.env.local` points to the local API:
 
 ```dotenv
-NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000/api/v1
+NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000
 ```
 
 ### Environment variables
@@ -361,10 +414,11 @@ NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8000/api/v1
 | `OLLAMA_CHAT_MODEL` | Reasoning model tag | `qwen3:4b` |
 | `OLLAMA_TIMEOUT_SECONDS` | Model request timeout | `120` |
 | `NLI_MODEL` | NLI model identifier | `cross-encoder/nli-deberta-v3-small` |
-| `HF_HOME` | Local model cache location | Set in `backend/.env.example` |
+| `HF_HOME` | Local Hugging Face model cache | `../.cache/huggingface` |
+| `NLI_REVISION` | Optional pinned NLI model revision | Code default: unset; no repository-provided revision |
 | `GITHUB_TOKEN` | Optional public GitHub API authentication | Leave empty if not configured; never commit a token |
 | `USER_AGENT` | Identifier for public retrieval requests | Set a project identifier and contact address |
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend API base URL | `http://127.0.0.1:8000/api/v1` |
+| `NEXT_PUBLIC_API_BASE_URL` | Frontend API base URL | `http://127.0.0.1:8000` |
 
 Do not commit `.env`, `.env.local`, API tokens, private CSVs, local databases, or model weights. `NEXT_PUBLIC_` variables are exposed to the browser and must never contain secrets.
 
@@ -374,9 +428,19 @@ Start each service in its own terminal. Ensure Ollama is running before sending 
 
 **Terminal 1 — Backend**
 
+**Windows Git Bash**
+
 ```bash
 cd backend
 source .venv/Scripts/activate
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**macOS/Linux**
+
+```bash
+cd backend
+source .venv/bin/activate
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
@@ -393,25 +457,50 @@ Open the application at:
 - **Backend API docs:** <http://127.0.0.1:8000/docs>
 - **Ollama local API:** <http://127.0.0.1:11434>
 
-For macOS/Linux, activate the Python environment with `source .venv/bin/activate` instead of the Windows Git Bash path.
-
 ## Testing and verification
 
-Run the project's regression tests from the directory where its test configuration is defined:
+Run the project's regression tests from `backend/` with the virtual environment
+activated:
 
 ```bash
-pytest -q
+cd backend
+python -m pytest tests -q
 ```
 
-The regression suite includes Branchwise and DeployForge workflow cases. Mocked Ollama tests can verify retry and policy-rejection handling, but they do not prove that the live local model is available. For a live model check:
+The regression suite includes Branchwise and DeployForge workflow cases.
+Mocked Ollama tests can verify retry and policy-rejection handling, but they do
+not prove that live local models are available or that the full application
+pipeline works.
+
+Repository model-readiness checks are:
 
 ```bash
 ollama list
 curl http://127.0.0.1:11434/api/tags
 ollama ps
+python scripts/check_local_models.py
 ```
 
-Then run a fresh investigation and research request through the application or Swagger UI. Confirm in the response and backend logs that `qwen3:4b` was actually invoked and that the request did not silently use `deterministic_fallback`. Test external retrieval separately; GitHub or other public adapters may be rate-limited or temporarily unavailable.
+This check is not complete pipeline verification. It may validate Ollama
+availability and, if configured, the local NLI cache, but it does not test
+investigation, research and Evidence Matrix NLI stages end to end.
+
+For live verification:
+
+1. Start Ollama, the backend and the frontend.
+2. Create a decision and confirm a complete Decision Brief.
+3. Run a fresh investigation and separately run research for the investigation.
+4. Test source ingestion/retrieval and inspect source-level successes and failures.
+5. Run Evidence Matrix verification and confirm that real evidence records are
+   produced and that evidence is not merely marked `nli_unavailable`.
+6. Inspect backend logs and persisted/model-used status fields. Confirm
+   `qwen3:4b` was invoked for model-backed stages and that they did not silently
+   use `deterministic_fallback`.
+
+The public API sanitizes model identifiers, so backend logs and
+fallback/status fields must be inspected rather than assuming live inference
+from the public `CAVIL AI` label alone. Test external retrieval separately;
+GitHub or other public adapters may be rate-limited or temporarily unavailable.
 
 ## Known limitations
 

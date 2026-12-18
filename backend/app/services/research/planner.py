@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
+from app.core.cavil_identity import CAVIL_SYSTEM_PROMPT
 from app.core.public_labels import (
     PUBLIC_AI_MODEL_LABEL,
     PUBLIC_FALLBACK_UNAVAILABLE_REASON,
@@ -26,7 +27,9 @@ from app.services.decision_interpreter import (
 
 logger = logging.getLogger(__name__)
 
-_PLANNER_SYSTEM_PROMPT = """You are CAVIL's Autonomous Research Planner.
+_PLANNER_SYSTEM_PROMPT = CAVIL_SYSTEM_PROMPT + """
+
+You are CAVIL's Autonomous Research Planner.
 Your job is to generate distinct support-seeking AND disconfirming search queries for each falsifiable hypothesis.
 
 Rules:
