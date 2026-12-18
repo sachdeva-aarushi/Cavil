@@ -135,7 +135,7 @@ async def test_confirmed_brief_with_valid_mocked_ollama_persists_and_retrieves(
     assert created["status"] == "completed"
     assert created["is_fallback"] is False
     assert created["fallback_reason"] is None
-    assert created["model_used"] == "qwen3:4b"
+    assert created["model_used"] == "CAVIL AI"
     assert created["current_stage"] == "S1_hypothesis_decomposer"
     assert created["next_stage"] == "research_planning"
     assert created["normalized_brief"]["decision_id"] == decision_id
@@ -237,7 +237,7 @@ async def test_ollama_connection_error_triggers_deterministic_fallback(
     data = resp.json()
     assert data["is_fallback"] is True
     assert data["model_used"] == "deterministic_fallback"
-    assert "ConnectError" in data["fallback_reason"]
+    assert "temporarily unavailable" in data["fallback_reason"].lower()
     assert 3 <= len(data["hypotheses"]) <= 7
 
 
@@ -262,7 +262,7 @@ async def test_viability_score_guard_rejects_llm_output_and_falls_back(
     data = resp.json()
     assert data["is_fallback"] is True
     assert data["model_used"] == "deterministic_fallback"
-    assert "policy" in data["fallback_reason"].lower()
+    assert "validation checks" in data["fallback_reason"].lower()
 
 
 @pytest.mark.asyncio

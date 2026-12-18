@@ -1,10 +1,14 @@
 import type {
   ApiErrorDetail,
   BriefFieldKey,
+  ChatConverseResponse,
   ConfirmDecisionPayload,
+  ConverseWithDecisionPayload,
+  ConverseWithoutDecisionPayload,
   CreateDecisionPayload,
   DecisionDetailResponse,
   DecisionListResponse,
+  DecisionType,
   DeleteDecisionResponse,
   InvestigationListResponse,
   InvestigationResponse,
@@ -269,6 +273,38 @@ export async function getInvestigation(
     `/api/investigations/${encodeURIComponent(investigationId)}`,
     {
       method: "GET",
+    },
+  );
+}
+
+export async function converseWithoutDecision(
+  content: string,
+  decisionType: DecisionType = "feature_rollout",
+): Promise<ChatConverseResponse> {
+  const payload: ConverseWithoutDecisionPayload = {
+    content,
+    decision_type: decisionType,
+  };
+  return request<ChatConverseResponse>("/api/chat/converse", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function converseWithDecision(
+  decisionId: string,
+  content: string,
+  targetField?: BriefFieldKey | null,
+): Promise<ChatConverseResponse> {
+  const payload: ConverseWithDecisionPayload = {
+    content,
+    target_field: targetField ?? null,
+  };
+  return request<ChatConverseResponse>(
+    `/api/decisions/${encodeURIComponent(decisionId)}/converse`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
     },
   );
 }

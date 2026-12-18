@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -8,6 +9,11 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.config import settings
+from app.core.public_labels import (
+    PUBLIC_AI_MODEL_LABEL,
+    PUBLIC_FALLBACK_UNAVAILABLE_REASON,
+    PUBLIC_PLANNER_VALIDATION_REASON,
+)
 from app.db.models import HypothesisRecord
 from app.schemas.investigation import NormalizedBrief
 from app.schemas.research import AdapterName, ResearchQueryPlanItem
@@ -17,6 +23,8 @@ from app.services.decision_interpreter import (
     call_ollama_chat,
     sanitize_untrusted_text,
 )
+
+logger = logging.getLogger(__name__)
 
 _PLANNER_SYSTEM_PROMPT = """You are CAVIL's Autonomous Research Planner.
 Your job is to generate distinct support-seeking AND disconfirming search queries for each falsifiable hypothesis.
@@ -497,23 +505,35 @@ async def plan_research_queries(
     try:
         raw_response = await client_fn(payload)
         plans = _validate_llm_query_plans(raw_response, hypotheses, enabled_adapters)
-        return plans, settings.OLLAMA_CHAT_MODEL, False, None
+        return plans, PUBLIC_AI_MODEL_LABEL, False, None
     except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as exc:
-        reason = f"Ollama unavailable or timed out ({type(exc).__name__}): {exc}"
+        logger.warning(
+            "Research planner AI call failed (%s): %s",
+            type(exc).__name__,
+            exc,
+        )
+        reason = PUBLIC_FALLBACK_UNAVAILABLE_REASON
     except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as first_exc:
-        # One controlled retry if Qwen3 returns malformed JSON or omits a hypothesis/branch
+        # One controlled retry if model returns malformed JSON or omits a hypothesis/branch
         repair_payload = _build_planner_repair_payload(payload, hypotheses, str(first_exc))
         try:
             retry_response = await client_fn(repair_payload)
             plans = _validate_llm_query_plans(retry_response, hypotheses, enabled_adapters)
-            return plans, settings.OLLAMA_CHAT_MODEL, False, None
+            return plans, PUBLIC_AI_MODEL_LABEL, False, None
         except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as retry_exc:
-            reason = f"Ollama unavailable or timed out on retry ({type(retry_exc).__name__}): {retry_exc}"
-        except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as retry_exc:
-            reason = (
-                f"Ollama planner output failed validation after retry: "
-                f"initial=({first_exc}); retry=({retry_exc})"
+            logger.warning(
+                "Research planner AI retry failed (%s): %s",
+                type(retry_exc).__name__,
+                retry_exc,
             )
+            reason = PUBLIC_FALLBACK_UNAVAILABLE_REASON
+        except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as retry_exc:
+            logger.warning(
+                "Research planner AI output failed validation after retry: initial=(%s); retry=(%s)",
+                first_exc,
+                retry_exc,
+            )
+            reason = PUBLIC_PLANNER_VALIDATION_REASON
 
     fallback_plans = build_deterministic_fallback_query_plans(
         brief,

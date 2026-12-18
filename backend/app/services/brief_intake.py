@@ -669,6 +669,26 @@ def _get_current_brief_dict(record: DecisionRecord) -> dict[BriefFieldKey, str |
     }
 
 
+_INVESTIGATION_QUESTION_START_RE = re.compile(
+    r"^\s*(?:what|which|how|why|can|could|would|should\s+we|do\s+we|are\s+there|is\s+there)\b",
+    re.IGNORECASE,
+)
+_INVESTIGATION_TOPIC_RE = re.compile(
+    r"\b(?:hypothes(?:es|is)|evidence|contradict(?:s|ion|ions)?|disconfirm(?:ing)?|"
+    r"unknowns?|gaps?|limitations?|experiments?|metrics?|guardrails?|falsifier|uncertainty)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_investigation_question(content: str) -> bool:
+    """Return True when the message is clearly a question about investigation artifacts."""
+    stripped = content.strip()
+    if not stripped:
+        return False
+    is_question = "?" in stripped or bool(_INVESTIGATION_QUESTION_START_RE.match(stripped))
+    return is_question and bool(_INVESTIGATION_TOPIC_RE.search(stripped))
+
+
 def extract_followup_updates(
     content: str,
     existing_brief: dict[BriefFieldKey, str | None],
@@ -691,6 +711,9 @@ def extract_followup_updates(
             if cleaned:
                 updates[target_field] = cleaned
         return updates, None
+
+    if target_field is None and not labeled_raw and _is_investigation_question(content):
+        return {}, None
 
     unfilled_asked = [f for f in last_asked_fields if not existing_brief.get(f)]
     parts = _split_followup_parts(content)

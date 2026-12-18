@@ -539,7 +539,7 @@ export function EvidenceCard({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--cavil-muted)]">
-              {verification ? "NLI Suggestion · Not Fact" : "Model Suggestion"}
+              {verification ? "CAVIL AI Suggestion · Not Fact" : "Model Suggestion"}
             </span>
             <span
               className={`rounded-[var(--cavil-radius-sm)] border px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${getRelationBadgeClasses(item.relation_suggestion)}`}

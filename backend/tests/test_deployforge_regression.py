@@ -222,7 +222,7 @@ async def test_deployforge_qwen3_retry_succeeds_and_double_failure_falls_back(
     data_ok = resp_ok.json()
     assert len(calls_a) == 2
     assert data_ok["is_fallback"] is False
-    assert data_ok["model_used"] == settings.OLLAMA_CHAT_MODEL
+    assert data_ok["model_used"] == "CAVIL AI"
     assert data_ok["fallback_reason"] is None
     assert len(data_ok["hypotheses"]) == 3
 
@@ -241,7 +241,7 @@ async def test_deployforge_qwen3_retry_succeeds_and_double_failure_falls_back(
     assert data_fb["is_fallback"] is True
     assert data_fb["model_used"] == "deterministic_fallback"
     assert data_fb["fallback_reason"]
-    assert "after retry" in data_fb["fallback_reason"].lower()
+    assert "validation checks" in data_fb["fallback_reason"].lower()
 
 
 @pytest.mark.asyncio
@@ -329,7 +329,7 @@ async def test_deployforge_research_planner_coverage_retry_and_concise_queries(
         )
     assert len(planner_calls) == 2
     assert run_ok.planner_is_fallback is False
-    assert run_ok.planner_model_used == settings.OLLAMA_CHAT_MODEL
+    assert run_ok.planner_model_used == "CAVIL AI"
     for hid in hyp_ids:
         sup = [p for p in run_ok.query_plans if p.hypothesis_id == hid and p.branch == "supporting"]
         dis = [p for p in run_ok.query_plans if p.hypothesis_id == hid and p.branch == "disconfirming"]

@@ -10,12 +10,12 @@ import {
 } from "@/components/workspace/WorkspaceShell";
 import {
   ApiClientError,
-  createDecision,
+  converseWithDecision,
+  converseWithoutDecision,
   deleteDecision,
   getDecision,
   listDecisionInvestigations,
   listDecisions,
-  sendDecisionMessage,
 } from "@/lib/api/decisions";
 import { getEvidenceMatrix } from "@/lib/api/evidence";
 import { listExperiments } from "@/lib/api/experiments";
@@ -23,43 +23,33 @@ import {
   DECISION_TYPE_OPTIONS,
   formatFieldLabel,
   type BriefFieldKey,
+  type ChatConverseExpandableDetails,
+  type ChatConverseFinding,
+  type ChatConverseResponse,
+  type ChatConverseStage,
+  type ChatConverseStageLink,
   type DecisionDetailResponse,
   type DecisionSummaryItem,
   type DecisionType,
-  type HypothesisItem,
   type InvestigationResponse,
 } from "@/types/decision";
-import type { EvidenceItem, EvidenceMatrixResponse } from "@/types/evidence";
+import type { EvidenceMatrixResponse } from "@/types/evidence";
 import type { ExperimentSummary } from "@/types/experiment";
 
 interface DecisionChatWorkspaceProps {
   initialDecisionId?: string | null;
 }
 
-interface StageChip {
-  label: string;
-  href: string;
-}
-
-interface AnalyticalChatEntry {
+interface StructuredChatEntry {
   id: string;
-  role: "founder" | "cavil";
-  content: string;
-  details?: string[];
-  chips?: StageChip[];
+  role: "founder" | "cavil" | "system";
+  summary: string;
+  findings?: ChatConverseFinding[];
+  expandable_details?: ChatConverseExpandableDetails | null;
+  stage_links?: ChatConverseStageLink[];
+  extracted_fields?: BriefFieldKey[];
   created_at: string;
 }
-
-const SUGGESTED_ANALYTICAL_PROMPTS: ReadonlyArray<string> = [
-  "What are the biggest assumptions behind my current feature decision?",
-  "Which hypotheses have the weakest supporting evidence?",
-  "What evidence contradicts our proposed direction?",
-  "What are the most consequential unknowns?",
-  "What experiment would help us resolve the biggest uncertainty?",
-];
-
-const ANALYTICAL_KEYWORDS =
-  /\b(assumptions?|hypothes[ei]s|weakest|contradicts?|contradiction|unknowns?|experiment|uncertainty)\b/i;
 
 function getErrorMessage(err: unknown): string {
   if (err instanceof ApiClientError) {
@@ -71,6 +61,16 @@ function getErrorMessage(err: unknown): string {
   return "An unexpected error occurred.";
 }
 
+function getConverseErrorMessage(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    if (err.status === 0 || err.status >= 500) {
+      return "AI service temporarily unavailable.";
+    }
+    return err.message || "AI service temporarily unavailable.";
+  }
+  return "AI service temporarily unavailable.";
+}
+
 function formatMessageTime(iso: string): string {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "";
@@ -78,6 +78,16 @@ function formatMessageTime(iso: string): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function isSafeHttpUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
 }
 
 function deriveStatusPill(params: {
@@ -111,242 +121,112 @@ function deriveStatusPill(params: {
   }
 }
 
-function effectiveRelation(item: EvidenceItem): string {
-  return item.human_relation ?? item.relation_suggestion;
-}
-
-function resolveRiskImpact(h: HypothesisItem): string {
-  return h.risk?.impact_if_false ?? h.risk_assessment?.impact_if_false ?? "unknown";
-}
-
-function resolveRiskUncertainty(h: HypothesisItem): string {
-  return (
-    h.risk?.evidence_uncertainty ??
-    h.risk_assessment?.evidence_uncertainty ??
-    "unknown"
-  );
-}
-
-function synthesizeAnalyticalAnswer(params: {
-  question: string;
-  decisionId: string;
-  detail: DecisionDetailResponse;
+function computeActiveChatStage(params: {
+  activeDecisionId: string | null;
+  detail: DecisionDetailResponse | null;
   investigations: InvestigationResponse[];
   matrix: EvidenceMatrixResponse | null;
   experiments: ExperimentSummary[];
-}): { content: string; details: string[]; chips: StageChip[] } {
-  const { question, decisionId, detail, investigations, matrix, experiments } =
+}): ChatConverseStage {
+  const { activeDecisionId, detail, investigations, matrix, experiments } =
     params;
-  const q = question.toLowerCase();
-  const latestInv = investigations[0] ?? null;
-  const hypotheses = latestInv?.hypotheses ?? [];
-  const groups = matrix?.hypothesis_groups ?? [];
-  const allEvidence =
-    matrix?.items && matrix.items.length > 0
-      ? matrix.items
-      : groups.flatMap((g) => g.items ?? []);
 
-  const briefChip: StageChip = {
-    label: "Open Decision Brief",
-    href: `/decisions/${decisionId}`,
-  };
-  const hypChip: StageChip = {
-    label: "Open Hypotheses",
-    href: `/decisions/${decisionId}/hypotheses`,
-  };
-  const evidenceChip: StageChip = {
-    label: "Open Evidence Matrix",
-    href: `/decisions/${decisionId}/evidence`,
-  };
-  const expChip: StageChip = {
-    label: "Open Experiment",
-    href: `/decisions/${decisionId}/experiment`,
-  };
-
-  if (q.includes("experiment") || q.includes("resolve the biggest uncertainty")) {
-    if (experiments.length === 0) {
-      return {
-        content: detail.research_gate.research_unlocked
-          ? "No experiment has been compiled yet for this investigation. Compile an experiment from the Experiment stage after reviewing hypotheses and evidence."
-          : "The Decision Brief is not confirmed yet, so hypothesis decomposition and experiment compilation are still locked.",
-        details: [
-          `Brief status: ${detail.status}`,
-          latestInv
-            ? `Latest investigation: ${latestInv.investigation_id} (${hypotheses.length} hypotheses)`
-            : "No hypothesis decomposition run recorded yet.",
-        ],
-        chips: detail.research_gate.research_unlocked
-          ? [expChip, evidenceChip, hypChip]
-          : [briefChip],
-      };
-    }
-
-    const exp = experiments[0];
-    const details = [
-      `Target hypothesis: ${exp.hypothesis_id}`,
-      `Evidence status: ${exp.evidence_status}`,
-      `Primary metric: ${exp.primary_metric?.name || "Not specified"}`,
-      `Approval status: ${exp.status}`,
-    ];
-    return {
-      content: `Latest compiled experiment (${exp.experiment_id}) targets: "${exp.decision_question}". Status is "${exp.status}" (evidence: ${exp.evidence_status}).`,
-      details,
-      chips: [expChip, evidenceChip],
-    };
+  if (!activeDecisionId || !detail) {
+    return "no_investigation";
   }
 
-  if (q.includes("contradict")) {
-    if (!matrix || allEvidence.length === 0) {
-      return {
-        content:
-          "No verified evidence items are stored in the Evidence Matrix yet, so CAVIL cannot report contradicting passages.",
-        details: [
-          latestInv
-            ? `Investigation ${latestInv.investigation_id} exists with ${hypotheses.length} hypotheses.`
-            : "Hypothesis decomposition has not run yet.",
-          "Run research and sync the Evidence Matrix to inspect contradicting passages.",
-        ],
-        chips: detail.research_gate.research_unlocked
-          ? [hypChip, evidenceChip]
-          : [briefChip],
-      };
-    }
-
-    const contradicting = allEvidence.filter(
-      (item) => effectiveRelation(item) === "contradicts",
-    );
-    if (contradicting.length === 0) {
-      return {
-        content: `Across ${allEvidence.length} evidence items in the matrix, none are currently classified as "contradicts". Review qualifying or unverified items to check for subtle counter-signals.`,
-        details: groups.map(
-          (g) =>
-            `${g.hypothesis_id}: ${g.supporting_count ?? 0} supporting, ${g.disconfirming_count ?? 0} disconfirming, ${g.unresolved_count ?? 0} unresolved`,
-        ),
-        chips: [evidenceChip, hypChip],
-      };
-    }
-
-    return {
-      content: `Found ${contradicting.length} contradicting evidence ${contradicting.length === 1 ? "item" : "items"} across your Evidence Matrix:`,
-      details: contradicting.slice(0, 6).map(
-        (item) =>
-          `[${item.hypothesis_id}] ${item.source_name} (${item.locator}): "${item.excerpt.slice(0, 180)}${item.excerpt.length > 180 ? "..." : ""}"`,
-      ),
-      chips: [evidenceChip, hypChip],
-    };
+  if (experiments.length > 0) {
+    return "experiment";
   }
 
-  if (q.includes("weakest") || (q.includes("hypothes") && !q.includes("assumption"))) {
-    if (hypotheses.length === 0) {
-      return {
-        content: detail.research_gate.research_unlocked
-          ? "No hypotheses have been decomposed yet. Open the Hypotheses stage to run decision interpretation and decomposition."
-          : "Confirm the Decision Brief first to unlock hypothesis decomposition.",
-        details: [
-          `Decision ID: ${decisionId}`,
-          `Missing required brief fields: ${detail.missing_fields.filter((f) => f.severity === "required").length}`,
-        ],
-        chips: detail.research_gate.research_unlocked ? [hypChip] : [briefChip],
-      };
-    }
-
-    if (!matrix || groups.length === 0) {
-      return {
-        content: `${hypotheses.length} hypotheses have been generated, but the Evidence Matrix has not been populated yet. Hypotheses with high uncertainty or high impact if false need research first:`,
-        details: hypotheses.map(
-          (h) =>
-            `${h.hypothesis_id} (Impact: ${resolveRiskImpact(h)}, Uncertainty: ${resolveRiskUncertainty(h)}): ${h.statement}`,
-        ),
-        chips: [hypChip, evidenceChip],
-      };
-    }
-
-    const sortedGroups = [...groups].sort(
-      (a, b) => (a.supporting_count ?? 0) - (b.supporting_count ?? 0),
-    );
-    return {
-      content: `Ranked ${sortedGroups.length} hypotheses from fewest supporting items to most:`,
-      details: sortedGroups.map(
-        (g) =>
-          `${g.hypothesis_id}: ${g.supporting_count ?? 0} supporting, ${g.disconfirming_count ?? 0} disconfirming, ${g.unresolved_count ?? 0} unresolved — ${g.statement}`,
-      ),
-      chips: [evidenceChip, hypChip],
-    };
+  const hasMatrixData = Boolean(
+    matrix &&
+      ((matrix.items && matrix.items.length > 0) ||
+        (matrix.hypothesis_groups && matrix.hypothesis_groups.length > 0)),
+  );
+  if (hasMatrixData) {
+    return "evidence_matrix";
   }
 
-  if (q.includes("unknown")) {
-    const details: string[] = [];
-    for (const mf of detail.missing_fields) {
-      details.push(
-        `Brief gap (${mf.severity}): ${mf.label} — ${mf.reason}`,
-      );
-    }
-    if (latestInv) {
-      for (const gap of latestInv.material_gaps) {
-        details.push(
-          `Material gap (${gap.severity}): ${gap.description} — ${gap.why_it_matters}`,
+  const hasHypotheses =
+    investigations.length > 0 &&
+    (investigations[0]?.hypotheses?.length ?? 0) > 0;
+  if (hasHypotheses) {
+    return "hypotheses";
+  }
+
+  return "decision_brief";
+}
+
+function buildStageSuggestedPrompts(
+  stage: ChatConverseStage,
+  detail: DecisionDetailResponse | null,
+): string[] {
+  switch (stage) {
+    case "no_investigation":
+      return [
+        "We are a B2B SaaS team deciding whether to build an AI-assisted incident-remediation feature",
+        "Help me structure a decision brief for a new feature bet",
+        "What context do I need to evaluate a pricing change?",
+      ];
+    case "decision_brief": {
+      const prompts: string[] = [];
+      if (detail && detail.missing_fields.length > 0) {
+        prompts.push(
+          `Help me clarify ${detail.missing_fields[0].label.toLowerCase()} for this decision brief`,
         );
       }
-      for (const h of hypotheses) {
-        if (h.uncertainty) {
-          details.push(`${h.hypothesis_id} uncertainty: ${h.uncertainty}`);
-        }
-      }
-    }
-    if (matrix) {
-      const unresolvedItems = allEvidence.filter(
-        (item) => item.review_status === "unresolved",
+      prompts.push(
+        "What assumptions or missing context are still open in my decision brief?",
       );
-      for (const u of unresolvedItems.slice(0, 5)) {
-        details.push(
-          `Unresolved evidence [${u.hypothesis_id}]: ${u.source_name} — ${u.excerpt.slice(0, 120)}`,
-        );
-      }
+      prompts.push(
+        "What should I clarify before confirming this decision brief?",
+      );
+      return prompts.slice(0, 3);
     }
-
-    if (details.length === 0) {
-      return {
-        content:
-          "No explicit missing fields or unresolved unknowns are recorded yet. Run hypothesis decomposition and evidence sync to surface material gaps.",
-        details: [],
-        chips: [briefChip, hypChip, evidenceChip],
-      };
-    }
-
-    return {
-      content: `Identified ${details.length} recorded gaps and unknowns across your Decision Brief, investigation, and Evidence Matrix:`,
-      details,
-      chips: latestInv ? [briefChip, hypChip, evidenceChip] : [briefChip],
-    };
+    case "hypotheses":
+      return [
+        "What are the biggest assumptions behind my current hypotheses?",
+        "Which hypotheses have the highest impact if false?",
+        "Are any critical assumptions missing from our current hypotheses?",
+      ];
+    case "evidence_matrix":
+      return [
+        "Which hypotheses have the weakest supporting evidence?",
+        "What evidence contradicts our proposed direction?",
+        "Which unverified or unresolved evidence items matter most?",
+      ];
+    case "experiment":
+      return [
+        "What experiment would help us resolve the biggest uncertainty?",
+        "Are the primary metric, baseline, and guardrails well-defined?",
+        "What unresolved uncertainties remain before approving this experiment?",
+      ];
   }
+}
 
-  // Default: assumptions
-  const keyAssumptions = latestInv?.normalized_brief?.key_assumptions ?? [];
-  if (keyAssumptions.length === 0 && hypotheses.length === 0) {
-    return {
-      content: detail.research_gate.research_unlocked
-        ? "Your Decision Brief is confirmed, but hypothesis decomposition has not run yet to extract formal assumptions."
-        : "Your Decision Brief is still in intake. Confirming the brief unlocks hypothesis decomposition and assumption extraction.",
-      details: detail.missing_fields.map(
-        (f) => `Open brief gap: ${f.label} (${f.severity})`,
-      ),
-      chips: detail.research_gate.research_unlocked ? [hypChip, briefChip] : [briefChip],
-    };
-  }
+function hasExpandableContent(
+  details: ChatConverseExpandableDetails | null | undefined,
+): boolean {
+  if (!details) return false;
+  return Boolean(
+    (details.assumptions && details.assumptions.length > 0) ||
+      (details.verified_findings && details.verified_findings.length > 0) ||
+      (details.missing_info && details.missing_info.length > 0) ||
+      (details.limitations && details.limitations.length > 0),
+  );
+}
 
-  const assumptionLines = [
-    ...keyAssumptions.map((a, idx) => `Assumption ${idx + 1}: ${a}`),
-    ...hypotheses.map(
-      (h) =>
-        `${h.hypothesis_id} (${resolveRiskImpact(h)} impact if false): ${h.statement} — Falsifier: ${h.falsifier}`,
-    ),
-  ];
-
-  return {
-    content: `Extracted ${keyAssumptions.length} key assumptions and ${hypotheses.length} falsifiable hypotheses from investigation ${latestInv?.investigation_id ?? ""}:`,
-    details: assumptionLines,
-    chips: [hypChip, briefChip, evidenceChip],
-  };
+function countExpandableItems(
+  details: ChatConverseExpandableDetails | null | undefined,
+): number {
+  if (!details) return 0;
+  return (
+    (details.assumptions?.length ?? 0) +
+    (details.verified_findings?.length ?? 0) +
+    (details.missing_info?.length ?? 0) +
+    (details.limitations?.length ?? 0)
+  );
 }
 
 export function DecisionChatWorkspace({
@@ -367,6 +247,12 @@ export function DecisionChatWorkspace({
   );
   const [detailError, setDetailError] = useState<string | null>(null);
 
+  const [investigations, setInvestigations] = useState<InvestigationResponse[]>(
+    [],
+  );
+  const [matrix, setMatrix] = useState<EvidenceMatrixResponse | null>(null);
+  const [experiments, setExperiments] = useState<ExperimentSummary[]>([]);
+
   const [composerInput, setComposerInput] = useState("");
   const [selectedDecisionType, setSelectedDecisionType] =
     useState<DecisionType>("feature_rollout");
@@ -376,9 +262,9 @@ export function DecisionChatWorkspace({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
 
-  const [analyticalEntries, setAnalyticalEntries] = useState<
-    AnalyticalChatEntry[]
-  >([]);
+  const [sessionEntries, setSessionEntries] = useState<StructuredChatEntry[]>(
+    [],
+  );
   const [expandedMessages, setExpandedMessages] = useState<
     Record<string, boolean>
   >({});
@@ -402,18 +288,42 @@ export function DecisionChatWorkspace({
     }
   }, []);
 
-  const fetchDecisionDetail = useCallback(async (decisionId: string) => {
-    setDetailLoading(true);
-    setDetailError(null);
-    try {
-      const data = await getDecision(decisionId);
-      setDetail(data);
-    } catch (err) {
-      setDetailError(getErrorMessage(err));
-    } finally {
-      setDetailLoading(false);
-    }
+  const loadDecisionStageContext = useCallback(async (decisionId: string) => {
+    const [invRes, matrixRes, expRes] = await Promise.allSettled([
+      listDecisionInvestigations(decisionId),
+      getEvidenceMatrix(decisionId),
+      listExperiments(decisionId),
+    ]);
+    setInvestigations(invRes.status === "fulfilled" ? invRes.value.items : []);
+    setMatrix(matrixRes.status === "fulfilled" ? matrixRes.value : null);
+    setExperiments(expRes.status === "fulfilled" ? expRes.value.items : []);
   }, []);
+
+  const fetchDecisionDetail = useCallback(
+    async (decisionId: string) => {
+      setDetailLoading(true);
+      setDetailError(null);
+      try {
+        const data = await getDecision(decisionId);
+        setDetail(data);
+        setSessionEntries(
+          data.messages.map((msg) => ({
+            id: msg.message_id,
+            role: msg.role,
+            summary: msg.content,
+            extracted_fields: msg.extracted_fields,
+            created_at: msg.created_at,
+          })),
+        );
+        void loadDecisionStageContext(decisionId);
+      } catch (err) {
+        setDetailError(getErrorMessage(err));
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [loadDecisionStageContext],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -442,12 +352,22 @@ export function DecisionChatWorkspace({
 
   useEffect(() => {
     let cancelled = false;
-    async function loadDetail(id: string) {
+    async function loadInitial(id: string) {
       try {
         const data = await getDecision(id);
         if (!cancelled) {
           setDetail(data);
           setDetailError(null);
+          setSessionEntries(
+            data.messages.map((msg) => ({
+              id: msg.message_id,
+              role: msg.role,
+              summary: msg.content,
+              extracted_fields: msg.extracted_fields,
+              created_at: msg.created_at,
+            })),
+          );
+          void loadDecisionStageContext(id);
         }
       } catch (err) {
         if (!cancelled) {
@@ -459,59 +379,36 @@ export function DecisionChatWorkspace({
         }
       }
     }
+
     if (activeDecisionId) {
-      void loadDetail(activeDecisionId);
+      void loadInitial(activeDecisionId);
     }
+
     return () => {
       cancelled = true;
     };
-  }, [activeDecisionId]);
-
-  const combinedMessages = useMemo(() => {
-    const persisted = (detail?.messages ?? []).map((msg) => ({
-      id: msg.message_id,
-      role: msg.role,
-      content: msg.content,
-      created_at: msg.created_at,
-      extracted_fields: msg.extracted_fields,
-      asked_fields: msg.asked_fields,
-      details: undefined as string[] | undefined,
-      chips: undefined as StageChip[] | undefined,
-    }));
-
-    const merged = [
-      ...persisted,
-      ...analyticalEntries.map((entry) => ({
-        id: entry.id,
-        role: entry.role,
-        content: entry.content,
-        created_at: entry.created_at,
-        extracted_fields: [] as BriefFieldKey[],
-        asked_fields: [] as BriefFieldKey[],
-        details: entry.details,
-        chips: entry.chips,
-      })),
-    ];
-
-    return merged.sort(
-      (a, b) =>
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-    );
-  }, [detail?.messages, analyticalEntries]);
+  }, [activeDecisionId, loadDecisionStageContext]);
 
   useEffect(() => {
-    if (combinedMessages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (sessionEntries.length > 0 || isSubmitting) {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
     }
-  }, [combinedMessages.length]);
+  }, [sessionEntries.length, isSubmitting]);
 
   const handleNewInvestigation = useCallback(() => {
     setActiveDecisionId(null);
     setDetail(null);
-    setAnalyticalEntries([]);
+    setInvestigations([]);
+    setMatrix(null);
+    setExperiments([]);
+    setSessionEntries([]);
     setComposerInput("");
     setTargetField(null);
     setSubmitError(null);
+    setLastFailedPrompt(null);
     setValidationError(null);
     router.push("/chat");
   }, [router]);
@@ -521,9 +418,10 @@ export function DecisionChatWorkspace({
       setActiveDecisionId(decisionId);
       setDetailLoading(true);
       setDetailError(null);
-      setAnalyticalEntries([]);
+      setSessionEntries([]);
       setTargetField(null);
       setSubmitError(null);
+      setLastFailedPrompt(null);
       setValidationError(null);
       router.push(`/chat?id=${encodeURIComponent(decisionId)}`);
     },
@@ -563,74 +461,87 @@ export function DecisionChatWorkspace({
       setLastFailedPrompt(null);
       setIsSubmitting(true);
 
+      const userTurnId = `user-${Date.now()}`;
+      const userEntry: StructuredChatEntry = {
+        id: userTurnId,
+        role: "founder",
+        summary: trimmed,
+        created_at: new Date().toISOString(),
+      };
+
+      setSessionEntries((prev) => [...prev, userEntry]);
+      setComposerInput("");
+
       try {
+        let response: ChatConverseResponse;
+
         if (!activeDecisionId || !detail) {
-          const created = await createDecision({
-            initial_prompt: trimmed,
-            brief: { decision_type: selectedDecisionType },
-          });
-          setDetail(created);
-          setActiveDecisionId(created.decision_id);
-          setComposerInput("");
-          void fetchDecisionList();
-          router.replace(`/chat?id=${encodeURIComponent(created.decision_id)}`);
-          return;
+          response = await converseWithoutDecision(
+            trimmed,
+            selectedDecisionType,
+          );
+
+          const resolvedDecision = response.decision ?? null;
+          const resolvedId =
+            resolvedDecision?.decision_id ?? response.decision_id ?? null;
+
+          if (resolvedDecision) {
+            setDetail(resolvedDecision);
+          } else if (resolvedId) {
+            try {
+              const fetched = await getDecision(resolvedId);
+              setDetail(fetched);
+            } catch {
+              // Keep chat flow resilient if detail fetch fails
+            }
+          }
+
+          if (resolvedId) {
+            setActiveDecisionId(resolvedId);
+            void fetchDecisionList();
+            void loadDecisionStageContext(resolvedId);
+            router.replace(`/chat?id=${encodeURIComponent(resolvedId)}`);
+          }
+        } else {
+          response = await converseWithDecision(
+            activeDecisionId,
+            trimmed,
+            targetField,
+          );
+          setTargetField(null);
+
+          if (response.decision) {
+            setDetail(response.decision);
+            void fetchDecisionList();
+          } else if (response.brief_updated) {
+            try {
+              const refreshed = await getDecision(activeDecisionId);
+              setDetail(refreshed);
+              void fetchDecisionList();
+            } catch {
+              // Ignore secondary refresh failure
+            }
+          }
         }
 
-        if (ANALYTICAL_KEYWORDS.test(trimmed) && !targetField) {
-          const userEntry: AnalyticalChatEntry = {
-            id: `local-user-${Date.now()}`,
-            role: "founder",
-            content: trimmed,
-            created_at: new Date().toISOString(),
-          };
-          setAnalyticalEntries((prev) => [...prev, userEntry]);
-          setComposerInput("");
+        const cavilEntry: StructuredChatEntry = {
+          id: `cavil-${Date.now()}`,
+          role: "cavil",
+          summary: response.summary,
+          findings: response.findings,
+          expandable_details: response.expandable_details,
+          stage_links: response.stage_links,
+          extracted_fields: response.extracted_fields,
+          created_at: response.created_at ?? new Date().toISOString(),
+        };
 
-          const [invRes, matrixRes, expRes] = await Promise.allSettled([
-            listDecisionInvestigations(activeDecisionId),
-            getEvidenceMatrix(activeDecisionId),
-            listExperiments(activeDecisionId),
-          ]);
-
-          const investigations =
-            invRes.status === "fulfilled" ? invRes.value.items : [];
-          const matrix =
-            matrixRes.status === "fulfilled" ? matrixRes.value : null;
-          const experiments =
-            expRes.status === "fulfilled" ? expRes.value.items : [];
-
-          const synthesized = synthesizeAnalyticalAnswer({
-            question: trimmed,
-            decisionId: activeDecisionId,
-            detail,
-            investigations,
-            matrix,
-            experiments,
-          });
-
-          const cavilEntry: AnalyticalChatEntry = {
-            id: `local-cavil-${Date.now()}`,
-            role: "cavil",
-            content: synthesized.content,
-            details: synthesized.details,
-            chips: synthesized.chips,
-            created_at: new Date().toISOString(),
-          };
-          setAnalyticalEntries((prev) => [...prev, cavilEntry]);
-          return;
-        }
-
-        const updated = await sendDecisionMessage(activeDecisionId, {
-          content: trimmed,
-          target_field: targetField,
-        });
-        setDetail(updated);
-        setComposerInput("");
-        setTargetField(null);
-        void fetchDecisionList();
+        setSessionEntries((prev) => [...prev, cavilEntry]);
       } catch (err) {
-        setSubmitError(getErrorMessage(err));
+        setSessionEntries((prev) =>
+          prev.filter((entry) => entry.id !== userTurnId),
+        );
+        setComposerInput(trimmed);
+        setSubmitError(getConverseErrorMessage(err));
         setLastFailedPrompt(trimmed);
       } finally {
         setIsSubmitting(false);
@@ -640,6 +551,7 @@ export function DecisionChatWorkspace({
       activeDecisionId,
       detail,
       fetchDecisionList,
+      loadDecisionStageContext,
       router,
       selectedDecisionType,
       targetField,
@@ -659,6 +571,23 @@ export function DecisionChatWorkspace({
       }
     }
   };
+
+  const activeChatStage = useMemo(
+    () =>
+      computeActiveChatStage({
+        activeDecisionId,
+        detail,
+        investigations,
+        matrix,
+        experiments,
+      }),
+    [activeDecisionId, detail, investigations, matrix, experiments],
+  );
+
+  const suggestedPrompts = useMemo(
+    () => buildStageSuggestedPrompts(activeChatStage, detail),
+    [activeChatStage, detail],
+  );
 
   const handleSuggestedPromptClick = (promptText: string) => {
     if (activeDecisionId && detail) {
@@ -680,7 +609,7 @@ export function DecisionChatWorkspace({
     detailError,
   });
 
-  const showWelcome = !detailLoading && combinedMessages.length === 0;
+  const showWelcome = !detailLoading && sessionEntries.length === 0;
 
   return (
     <WorkspaceShell
@@ -697,7 +626,13 @@ export function DecisionChatWorkspace({
       onSelectDecision={handleSelectDecision}
       onDeleteDecision={handleDeleteDecision}
     >
-      <div className="relative mx-auto flex min-h-[calc(100vh-8.5rem)] w-full max-w-3xl flex-col justify-between pb-4 pt-2">
+      <div
+        className={`relative mx-auto flex w-full max-w-3xl flex-col justify-between pb-2 pt-2 ${
+          activeDecisionId
+            ? "h-[calc(100vh-10.5rem)]"
+            : "h-[calc(100vh-7.5rem)]"
+        }`}
+      >
         {/* Background subtle orb for Welcome State */}
         {showWelcome && (
           <div
@@ -709,7 +644,7 @@ export function DecisionChatWorkspace({
         )}
 
         {/* Top Context / Investigation Switcher Bar */}
-        <div className="relative z-10 mb-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="relative z-10 mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <label
               htmlFor="chat-investigation-switcher"
@@ -771,8 +706,8 @@ export function DecisionChatWorkspace({
           )}
         </div>
 
-        {/* Main Content Area */}
-        <div className="relative z-10 flex-1">
+        {/* Independently Scrollable Message List Container */}
+        <div className="relative z-10 min-h-0 flex-1 overflow-y-auto pr-1">
           {detailLoading ? (
             <div className="ws-glass-card flex items-center justify-center p-10 text-center">
               <p className="ws-label">Loading investigation conversation...</p>
@@ -810,7 +745,7 @@ export function DecisionChatWorkspace({
           ) : showWelcome ? (
             <section
               aria-label="Talk to CAVIL Welcome"
-              className="flex flex-col items-center px-2 py-8 text-center sm:py-12"
+              className="flex flex-col items-center px-2 py-6 text-center sm:py-10"
             >
               <span className="ws-label">Decision Intelligence Agent</span>
               <h1 className="ws-display mt-3 text-3xl tracking-tight sm:text-4xl">
@@ -822,14 +757,15 @@ export function DecisionChatWorkspace({
                 assumptions, contradictions, and experiments.
               </p>
 
-              <div className="mt-8 grid w-full gap-2.5 text-left sm:grid-cols-2">
-                {SUGGESTED_ANALYTICAL_PROMPTS.map((promptText, index) => (
+              <div className="mt-7 grid w-full gap-2.5 text-left sm:grid-cols-2">
+                {suggestedPrompts.map((promptText, index) => (
                   <button
                     key={promptText}
                     type="button"
                     onClick={() => handleSuggestedPromptClick(promptText)}
                     className={`ws-glass-card group flex items-start justify-between gap-3 p-3.5 text-left transition-all hover:border-[var(--ws-accent)]/40 hover:bg-white/90 ${
-                      index === SUGGESTED_ANALYTICAL_PROMPTS.length - 1
+                      suggestedPrompts.length % 2 === 1 &&
+                      index === suggestedPrompts.length - 1
                         ? "sm:col-span-2"
                         : ""
                     }`}
@@ -850,18 +786,15 @@ export function DecisionChatWorkspace({
           ) : (
             <section
               aria-label="Conversation Thread"
-              className="space-y-5 pb-6"
+              className="space-y-5 pb-4"
             >
-              {combinedMessages.map((msg) => {
+              {sessionEntries.map((msg) => {
                 const isFounder = msg.role === "founder";
-                const isLong =
-                  msg.content.length > 420 ||
-                  (msg.details && msg.details.length > 2);
+                const expandableCount = countExpandableItems(
+                  msg.expandable_details,
+                );
+                const hasDetails = hasExpandableContent(msg.expandable_details);
                 const isExpanded = Boolean(expandedMessages[msg.id]);
-                const visibleDetails =
-                  msg.details && !isExpanded
-                    ? msg.details.slice(0, 2)
-                    : msg.details;
 
                 return (
                   <article
@@ -885,6 +818,7 @@ export function DecisionChatWorkspace({
                       </span>
                     </div>
 
+                    {/* Concise Summary */}
                     <p
                       className={`mt-1.5 whitespace-pre-wrap text-sm leading-relaxed ${
                         isFounder
@@ -892,60 +826,181 @@ export function DecisionChatWorkspace({
                           : "text-[var(--ws-ink)]"
                       }`}
                     >
-                      {isLong && !isExpanded && msg.content.length > 420
-                        ? `${msg.content.slice(0, 420)}...`
-                        : msg.content}
+                      {msg.summary}
                     </p>
 
-                    {visibleDetails && visibleDetails.length > 0 && (
-                      <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed text-[var(--ws-muted)]">
-                        {visibleDetails.map((line, i) => (
+                    {/* Structured Findings List */}
+                    {!isFounder && msg.findings && msg.findings.length > 0 && (
+                      <ul className="mt-3 space-y-2">
+                        {msg.findings.map((finding, idx) => (
                           <li
-                            key={`${msg.id}-detail-${i}`}
-                            className="ws-neu-inset px-3 py-2 text-[var(--ws-ink)]"
+                            key={`${msg.id}-finding-${idx}`}
+                            className="ws-neu-inset space-y-1.5 px-3 py-2.5 text-xs text-[var(--ws-ink)]"
                           >
-                            {line}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {finding.title && (
+                                <span className="font-medium text-[var(--ws-ink)]">
+                                  {finding.title}
+                                </span>
+                              )}
+                              {finding.source_name && (
+                                <span className="ws-pill text-[10px]">
+                                  {finding.source_name}
+                                </span>
+                              )}
+                              {finding.relation && (
+                                <span className="ws-pill text-[10px] uppercase">
+                                  {finding.relation}
+                                </span>
+                              )}
+                              {finding.status && (
+                                <span className="ws-pill text-[10px]">
+                                  {finding.status}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="leading-relaxed text-[var(--ws-ink)]">
+                              {finding.text}
+                            </p>
+
+                            {(finding.locator ||
+                              isSafeHttpUrl(finding.canonical_url)) && (
+                              <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] text-[var(--ws-muted)]">
+                                {finding.locator && (
+                                  <span>Locator: {finding.locator}</span>
+                                )}
+                                {isSafeHttpUrl(finding.canonical_url) && (
+                                  <a
+                                    href={finding.canonical_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[var(--ws-accent)] underline hover:text-[var(--ws-accent-hover)]"
+                                  >
+                                    View source ↗
+                                  </a>
+                                )}
+                              </div>
+                            )}
                           </li>
                         ))}
                       </ul>
                     )}
 
-                    {isLong && (
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(msg.id)}
-                        className="mt-2 font-mono text-[11px] text-[var(--ws-accent)] hover:underline"
-                      >
-                        {isExpanded
-                          ? "Collapse details"
-                          : `Show full details${
-                              msg.details && msg.details.length > 2
-                                ? ` (${msg.details.length} items)`
-                                : ""
-                            }`}
-                      </button>
-                    )}
+                    {/* Collapsible Expandable Details */}
+                    {!isFounder && hasDetails && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(msg.id)}
+                          aria-expanded={isExpanded}
+                          className="font-mono text-[11px] text-[var(--ws-accent)] hover:underline"
+                        >
+                          {isExpanded
+                            ? "Hide details"
+                            : `Show assumptions, missing info & limitations (${expandableCount})`}
+                        </button>
 
-                    {msg.extracted_fields.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {msg.extracted_fields.map((field) => (
-                          <span key={field} className="ws-pill text-[11px]">
-                            Updated: {formatFieldLabel(field)}
-                          </span>
-                        ))}
+                        {isExpanded && msg.expandable_details && (
+                          <div className="mt-2 space-y-2 rounded-[var(--ws-radius-sm)] border border-[var(--ws-line)] bg-white/70 p-3 text-xs">
+                            {msg.expandable_details.verified_findings &&
+                              msg.expandable_details.verified_findings.length >
+                                0 && (
+                                <div>
+                                  <p className="ws-label text-[10px]">
+                                    Verified Findings
+                                  </p>
+                                  <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ws-ink)]">
+                                    {msg.expandable_details.verified_findings.map(
+                                      (item, i) => (
+                                        <li key={`${msg.id}-vf-${i}`}>{item}</li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+
+                            {msg.expandable_details.assumptions &&
+                              msg.expandable_details.assumptions.length > 0 && (
+                                <div>
+                                  <p className="ws-label text-[10px]">
+                                    Assumptions
+                                  </p>
+                                  <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ws-ink)]">
+                                    {msg.expandable_details.assumptions.map(
+                                      (item, i) => (
+                                        <li key={`${msg.id}-as-${i}`}>{item}</li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+
+                            {msg.expandable_details.missing_info &&
+                              msg.expandable_details.missing_info.length > 0 && (
+                                <div>
+                                  <p className="ws-label text-[10px]">
+                                    Missing Info
+                                  </p>
+                                  <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ws-muted)]">
+                                    {msg.expandable_details.missing_info.map(
+                                      (item, i) => (
+                                        <li key={`${msg.id}-mi-${i}`}>{item}</li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+
+                            {msg.expandable_details.limitations &&
+                              msg.expandable_details.limitations.length > 0 && (
+                                <div>
+                                  <p className="ws-label text-[10px]">
+                                    Limitations
+                                  </p>
+                                  <ul className="mt-1 list-disc space-y-1 pl-4 text-[var(--ws-muted)]">
+                                    {msg.expandable_details.limitations.map(
+                                      (item, i) => (
+                                        <li key={`${msg.id}-lim-${i}`}>
+                                          {item}
+                                        </li>
+                                      ),
+                                    )}
+                                  </ul>
+                                </div>
+                              )}
+                          </div>
+                        )}
                       </div>
                     )}
 
+                    {/* Extracted Brief Fields */}
+                    {msg.extracted_fields &&
+                      msg.extracted_fields.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {msg.extracted_fields.map((field) => (
+                            <span key={field} className="ws-pill text-[11px]">
+                              Updated: {formatFieldLabel(field)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                    {/* Stage Links */}
                     {!isFounder &&
-                      (msg.chips?.length || activeDecisionId) && (
+                      ((msg.stage_links && msg.stage_links.length > 0) ||
+                        activeDecisionId) && (
                         <div className="mt-2.5 flex flex-wrap gap-1.5">
-                          {(
-                            msg.chips ?? [
-                              {
-                                label: "Open Decision Brief",
-                                href: `/decisions/${activeDecisionId}`,
-                              },
-                            ]
+                          {(msg.stage_links && msg.stage_links.length > 0
+                            ? msg.stage_links
+                            : activeDecisionId
+                              ? [
+                                  {
+                                    label: "Open Decision Brief",
+                                    href: `/decisions/${activeDecisionId}`,
+                                  },
+                                ]
+                              : []
                           ).map((chip) => (
                             <Link
                               key={`${msg.id}-${chip.href}`}
@@ -969,7 +1024,7 @@ export function DecisionChatWorkspace({
                 >
                   <span className="ws-label">CAVIL</span>
                   <p className="mt-1 text-xs text-[var(--ws-muted)]">
-                    Synthesizing from persisted investigation records...
+                    Analysis in progress...
                   </p>
                 </div>
               )}
@@ -980,7 +1035,26 @@ export function DecisionChatWorkspace({
         </div>
 
         {/* Bottom Composer Bar */}
-        <div className="sticky bottom-3 z-20 mt-4">
+        <div className="mt-3 shrink-0">
+          {!showWelcome && suggestedPrompts.length > 0 && (
+            <div
+              aria-label="Stage suggested prompts"
+              className="mb-2 flex flex-wrap gap-1.5"
+            >
+              {suggestedPrompts.map((promptText) => (
+                <button
+                  key={promptText}
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() => handleSuggestedPromptClick(promptText)}
+                  className="ws-pill text-left text-[11px] text-[var(--ws-ink)] transition-colors hover:border-[var(--ws-accent)]/40 hover:bg-white disabled:opacity-50"
+                >
+                  {promptText}
+                </button>
+              ))}
+            </div>
+          )}
+
           {submitError && (
             <div
               role="alert"
@@ -1000,7 +1074,10 @@ export function DecisionChatWorkspace({
           )}
 
           {validationError && (
-            <p role="alert" className="mb-1.5 px-1 text-xs text-[var(--ws-accent)]">
+            <p
+              role="alert"
+              className="mb-1.5 px-1 text-xs text-[var(--ws-accent)]"
+            >
               {validationError}
             </p>
           )}
@@ -1066,7 +1143,7 @@ export function DecisionChatWorkspace({
                 className="ws-btn-primary"
               >
                 {isSubmitting
-                  ? "Thinking..."
+                  ? "Analysis in progress..."
                   : activeDecisionId
                     ? "Send"
                     : "Start Investigation"}

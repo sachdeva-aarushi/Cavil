@@ -233,7 +233,7 @@ async def test_research_planner_mocked_ollama_and_fallback(
         )
     assert res_ok.status == "completed"
     assert res_ok.planner_is_fallback is False
-    assert res_ok.planner_model_used == settings.OLLAMA_CHAT_MODEL
+    assert res_ok.planner_model_used == "CAVIL AI"
     assert len(res_ok.query_plans) == len(hyp_ids) * 2
     for hid in hyp_ids:
         sup = [p for p in res_ok.query_plans if p.hypothesis_id == hid and p.branch == "supporting"]

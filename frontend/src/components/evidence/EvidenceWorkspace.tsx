@@ -793,7 +793,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                     disabled={isVerifying || !matrix.run_id}
                     className="rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] px-3.5 py-2 text-xs font-medium text-[var(--cavil-ink)] hover:bg-[var(--cavil-light-hover)] disabled:opacity-50"
                   >
-                    {isVerifying ? "Running NLI…" : "Verify Evidence"}
+                    {isVerifying ? "Analysis in progress…" : "Verify Evidence"}
                   </button>
                 </div>
               </div>
@@ -912,7 +912,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                     </section>
                   )}
 
-                  {/* Pre-NLI Scope Banner */}
+                  {/* Pre-verification Scope Banner */}
                   <section
                     aria-label="Epistemic scope note"
                     className="flex items-start gap-3 rounded-[var(--cavil-radius-sm)] border border-[var(--cavil-ink)] bg-[var(--cavil-white)] px-4 py-3 text-xs text-[var(--cavil-ink)]"
@@ -943,7 +943,7 @@ export function EvidenceWorkspace({ decisionId }: EvidenceWorkspaceProps) {
                       </p>
                       <p className="mt-0.5 leading-relaxed">
                         {matrix.scope_note ||
-                          "Retrieved passages await NLI verification or founder adjudication. Model suggestions remain separate from human overrides and do not constitute factual proof or a 0-100 viability score."}
+                          "Retrieved passages await CAVIL AI verification or founder adjudication. Model suggestions remain separate from human overrides and do not constitute factual proof or a 0-100 viability score."}
                       </p>
                     </div>
                   </section>

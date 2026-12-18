@@ -174,7 +174,7 @@ async def test_branchwise_hypothesis_policy_rejects_invented_thresholds_and_retr
     assert len(calls) == 2
     assert "42%" in calls[1]["messages"][-1]["content"] or "invented" in calls[1]["messages"][-1]["content"].lower()
     assert data["is_fallback"] is False
-    assert data["model_used"] == settings.OLLAMA_CHAT_MODEL
+    assert data["model_used"] == "CAVIL AI"
     assert len(data["hypotheses"]) == 3
 
     # Verify deterministic fallback emits zero invented percentages or numerical thresholds

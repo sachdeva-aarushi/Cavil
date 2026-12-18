@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.public_labels import PUBLIC_AI_MODEL_LABEL, sanitize_public_model_text
 from app.db.models import (
     DecisionRecord,
     EvidenceRecord,
@@ -202,9 +203,9 @@ async def export_decision_record_service(
         investigation=DecisionRecordInvestigation(
             investigation_id=investigation.investigation_id,
             status=investigation.status,
-            model_used=investigation.model_used,
+            model_used=sanitize_public_model_text(investigation.model_used) or PUBLIC_AI_MODEL_LABEL,
             is_fallback=investigation.is_fallback,
-            fallback_reason=investigation.fallback_reason,
+            fallback_reason=sanitize_public_model_text(investigation.fallback_reason),
             created_at=investigation.created_at,
             completed_at=investigation.completed_at,
         ),
@@ -215,7 +216,7 @@ async def export_decision_record_service(
                 current_stage=run_record.current_stage,
                 adapter_statuses=list(run_record.adapter_statuses_json or []),
                 error_code=run_record.error_code,
-                error_message=run_record.error_message,
+                error_message=sanitize_public_model_text(run_record.error_message),
                 created_at=run_record.created_at,
                 completed_at=run_record.completed_at,
             )
@@ -261,7 +262,7 @@ async def export_decision_record_service(
                 duplicate_count=item.duplicate_count,
                 is_synthetic=item.is_synthetic,
                 relation_suggestion=item.relation_suggestion,  # type: ignore[arg-type]
-                relation_reason=item.relation_reason,
+                relation_reason=sanitize_public_model_text(item.relation_reason) or item.relation_reason,
                 epistemic_status=item.epistemic_status,
                 quality_dimensions=dict(item.quality_dimensions_json or {}),
                 quality_explanations=dict(item.quality_explanations_json or {}),

@@ -272,7 +272,7 @@ export function HypothesisBoard({
           <div className="flex flex-wrap items-center gap-2">
             {modelUsed && (
               <span className="ws-pill font-mono text-[11px]">
-                Model: {modelUsed}
+                CAVIL AI
               </span>
             )}
             {onRunInterpretation && (

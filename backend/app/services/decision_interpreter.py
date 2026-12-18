@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -12,6 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
+from app.core.public_labels import (
+    PUBLIC_AI_MODEL_LABEL,
+    PUBLIC_FALLBACK_UNAVAILABLE_REASON,
+    PUBLIC_FALLBACK_VALIDATION_REASON,
+    sanitize_public_model_text,
+)
 from app.db.models import (
     DecisionRecord,
     HypothesisRecord,
@@ -38,6 +45,8 @@ from app.services.brief_intake import (
 )
 
 OllamaChatFn = Callable[[dict[str, Any]], Awaitable[str | dict[str, Any]]]
+
+logger = logging.getLogger(__name__)
 
 MIN_HYPOTHESES = 3
 DETERMINISTIC_FALLBACK_MODEL = "deterministic_fallback"
@@ -738,23 +747,35 @@ async def decompose_hypotheses(
     try:
         raw_response = await client_fn(payload)
         hypotheses = _validate_llm_hypotheses(raw_response, normalized_brief=normalized_brief)
-        return hypotheses, settings.OLLAMA_CHAT_MODEL, False, None
+        return hypotheses, PUBLIC_AI_MODEL_LABEL, False, None
     except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as exc:
-        reason = f"Ollama unavailable or timed out ({type(exc).__name__}): {exc}"
+        logger.warning(
+            "Hypothesis decomposition AI call failed (%s): %s",
+            type(exc).__name__,
+            exc,
+        )
+        reason = PUBLIC_FALLBACK_UNAVAILABLE_REASON
     except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as first_exc:
         # One controlled retry with the exact validation error and required schema
         repair_payload = _build_repair_payload(payload, str(first_exc))
         try:
             retry_response = await client_fn(repair_payload)
             hypotheses = _validate_llm_hypotheses(retry_response, normalized_brief=normalized_brief)
-            return hypotheses, settings.OLLAMA_CHAT_MODEL, False, None
+            return hypotheses, PUBLIC_AI_MODEL_LABEL, False, None
         except (httpx.HTTPError, TimeoutError, OSError, ConnectionError) as retry_exc:
-            reason = f"Ollama unavailable or timed out on retry ({type(retry_exc).__name__}): {retry_exc}"
-        except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as retry_exc:
-            reason = (
-                f"Ollama output failed validation/policy checks after retry: "
-                f"initial=({first_exc}); retry=({retry_exc})"
+            logger.warning(
+                "Hypothesis decomposition AI retry failed (%s): %s",
+                type(retry_exc).__name__,
+                retry_exc,
             )
+            reason = PUBLIC_FALLBACK_UNAVAILABLE_REASON
+        except (json.JSONDecodeError, ValidationError, ValueError, TypeError) as retry_exc:
+            logger.warning(
+                "Hypothesis decomposition AI output failed validation after retry: initial=(%s); retry=(%s)",
+                first_exc,
+                retry_exc,
+            )
+            reason = PUBLIC_FALLBACK_VALIDATION_REASON
 
     fallback_hypotheses = build_deterministic_fallback_hypotheses(
         normalized_brief,
@@ -796,20 +817,27 @@ def _to_investigation_response(
         )
         for row in sorted(investigation.hypotheses, key=lambda h: h.position)
     ]
-    event_items = [WorkflowProgressEvent.model_validate(evt) for evt in events]
+    event_items = []
+    for evt in events:
+        event_item = WorkflowProgressEvent.model_validate(evt)
+        event_item.detail = sanitize_public_model_text(event_item.detail) or ""
+        event_items.append(event_item)
     error_obj = None
     if investigation.error_code and investigation.error_message:
         error_obj = {
             "code": investigation.error_code,
-            "message": investigation.error_message,
+            "message": sanitize_public_model_text(investigation.error_message) or "",
         }
 
+    public_model_used = sanitize_public_model_text(investigation.model_used) or PUBLIC_AI_MODEL_LABEL
+    public_fallback_reason = sanitize_public_model_text(investigation.fallback_reason)
+
     msg = (
-        f"Generated {len(hypotheses)} falsifiable hypotheses using {investigation.model_used}."
+        f"Generated {len(hypotheses)} falsifiable hypotheses using {public_model_used}."
         if not investigation.is_fallback
         else (
             f"Generated {len(hypotheses)} falsifiable hypotheses using deterministic fallback "
-            f"because {investigation.fallback_reason or 'local LLM was unavailable'}."
+            f"because {public_fallback_reason or PUBLIC_FALLBACK_UNAVAILABLE_REASON}"
         )
     )
 
@@ -821,9 +849,9 @@ def _to_investigation_response(
         research_unlocked=True,
         message=msg,
         next_stage="research_planning",
-        model_used=investigation.model_used,
+        model_used=public_model_used,
         is_fallback=investigation.is_fallback,
-        fallback_reason=investigation.fallback_reason,
+        fallback_reason=public_fallback_reason,
         normalized_brief=normalized_brief,
         material_gaps=material_gaps,
         hypotheses=hypotheses,

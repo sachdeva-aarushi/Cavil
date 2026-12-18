@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.public_labels import PUBLIC_AI_MODEL_LABEL, sanitize_public_model_text
 from app.db.models import (
     DecisionRecord,
     EvidenceCandidateRecord,
@@ -366,7 +367,16 @@ def _serialize_evidence_record(record: EvidenceRecord) -> EvidenceItem:
         record.human_relation or record.relation_suggestion  # type: ignore[assignment]
     )
     verification = (
-        NliVerification.model_validate(record.verification_json)
+        NliVerification.model_validate(
+            {
+                **record.verification_json,
+                "model_id": sanitize_public_model_text(record.verification_json.get("model_id"))
+                or PUBLIC_AI_MODEL_LABEL,
+                "relation_reason": sanitize_public_model_text(
+                    record.verification_json.get("relation_reason")
+                ),
+            }
+        )
         if record.verification_json
         else None
     )

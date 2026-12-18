@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
+from app.core.public_labels import PUBLIC_AI_MODEL_LABEL, sanitize_public_model_text
 from app.db.models import (
     DecisionRecord,
     EvidenceCandidateRecord,
@@ -225,11 +226,18 @@ def _to_research_run_response(
         for cand in run.evidence_candidates
     ]
     error_obj = (
-        ResearchRunError(code=run.error_code, message=run.error_message)
+        ResearchRunError(
+            code=run.error_code,
+            message=sanitize_public_model_text(run.error_message) or "",
+        )
         if run.error_code and run.error_message
         else None
     )
-    event_items = [WorkflowProgressEvent.model_validate(evt) for evt in events]
+    event_items = []
+    for evt in events:
+        event_item = WorkflowProgressEvent.model_validate(evt)
+        event_item.detail = sanitize_public_model_text(event_item.detail) or ""
+        event_items.append(event_item)
 
     return ResearchRunResponse(
         run_id=run.run_id,
@@ -237,9 +245,9 @@ def _to_research_run_response(
         decision_id=run.decision_id,
         status=run.status,  # type: ignore[arg-type]
         current_stage=run.current_stage,
-        planner_model_used=run.planner_model_used,
+        planner_model_used=sanitize_public_model_text(run.planner_model_used) or PUBLIC_AI_MODEL_LABEL,
         planner_is_fallback=run.planner_is_fallback,
-        planner_fallback_reason=run.planner_fallback_reason,
+        planner_fallback_reason=sanitize_public_model_text(run.planner_fallback_reason),
         scope_note=RESEARCH_SCOPE_NOTE,
         budget=budget,
         usage=usage,

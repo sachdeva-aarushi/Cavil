@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
+from app.schemas.chat import ChatConverseRequest, ChatConverseResponse
 from app.schemas.decision import (
     AddMessageRequest,
     ConfirmDecisionRequest,
@@ -29,12 +30,14 @@ from app.services.brief_intake import (
     restart_decision_service,
     update_decision_service,
 )
+from app.services.chat_assistant import converse_service
 from app.services.decision_interpreter import (
     list_investigations_for_decision_service,
     run_decision_interpreter_service,
 )
 
 router = APIRouter(prefix="/api/decisions", tags=["decisions"])
+chat_router = APIRouter(prefix="/api/chat", tags=["chat"])
 
 DbSession = Annotated[AsyncSession, Depends(get_db)]
 
@@ -190,5 +193,27 @@ async def list_decision_investigations(
     """List persisted investigations for a decision."""
     try:
         return await list_investigations_for_decision_service(db, decision_id)
+    except DecisionNotFoundError as exc:
+        _raise_not_found(exc)
+
+
+@chat_router.post("/converse", response_model=ChatConverseResponse)
+async def chat_converse(
+    payload: ChatConverseRequest,
+    db: DbSession,
+) -> ChatConverseResponse:
+    """Handle stage-aware conversational intake, guardrails, and queries without a decision_id."""
+    return await converse_service(db, payload, decision_id=None)
+
+
+@router.post("/{decision_id}/converse", response_model=ChatConverseResponse)
+async def decision_converse(
+    decision_id: str,
+    payload: ChatConverseRequest,
+    db: DbSession,
+) -> ChatConverseResponse:
+    """Handle stage-aware conversational queries and brief clarifications for a decision."""
+    try:
+        return await converse_service(db, payload, decision_id=decision_id)
     except DecisionNotFoundError as exc:
         _raise_not_found(exc)

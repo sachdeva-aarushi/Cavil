@@ -233,6 +233,62 @@ export interface DeleteDecisionResponse {
   decision_id?: string;
 }
 
+export type ChatConverseStage =
+  | "no_investigation"
+  | "decision_brief"
+  | "hypotheses"
+  | "evidence_matrix"
+  | "experiment";
+
+export interface ChatConverseFinding {
+  title?: string | null;
+  text: string;
+  source_name?: string | null;
+  source_type?: string | null;
+  relation?: string | null;
+  status?: string | null;
+  canonical_url?: string | null;
+  locator?: string | null;
+}
+
+export interface ChatConverseExpandableDetails {
+  assumptions?: string[];
+  verified_findings?: string[];
+  missing_info?: string[];
+  limitations?: string[];
+}
+
+export interface ChatConverseStageLink {
+  label: string;
+  href: string;
+  stage?: string;
+}
+
+export interface ChatConverseResponse {
+  decision_id?: string | null;
+  decision?: DecisionDetailResponse | null;
+  brief_updated?: boolean;
+  intent?: string;
+  stage?: ChatConverseStage | string;
+  summary: string;
+  findings?: ChatConverseFinding[];
+  expandable_details?: ChatConverseExpandableDetails | null;
+  stage_links?: ChatConverseStageLink[];
+  extracted_fields?: BriefFieldKey[];
+  suggested_prompts?: string[];
+  created_at?: string;
+}
+
+export interface ConverseWithoutDecisionPayload {
+  content: string;
+  decision_type?: DecisionType;
+}
+
+export interface ConverseWithDecisionPayload {
+  content: string;
+  target_field?: BriefFieldKey | null;
+}
+
 export const BRIEF_FIELD_DEFINITIONS: ReadonlyArray<{
   key: BriefFieldKey;
   label: string;

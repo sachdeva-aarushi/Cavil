@@ -421,7 +421,7 @@ export function WorkspaceShell({
       </div>
 
       {/* Compact Floating Top Bar */}
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-5 sm:pt-4">
+      <header className="sticky top-0 z-30 bg-[#f4f6fa]/95 px-3 pb-2 pt-3 backdrop-blur-xl sm:px-5 sm:pt-4">
         <div className="ws-glass-panel mx-auto flex max-w-[1520px] items-center justify-between gap-3 px-3.5 py-2.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link
@@ -612,9 +612,9 @@ export function WorkspaceShell({
           className="hidden shrink-0 lg:block"
         >
           <div
-            className={`ws-glass-panel sticky top-24 flex flex-col justify-between p-2 transition-[width] duration-200 ease-out ${
-              railExpanded ? "w-56" : "w-16"
-            }`}
+            className={`ws-glass-panel sticky z-20 flex flex-col justify-between p-2 transition-[width] duration-200 ease-out ${
+              activeDecisionId ? "top-36" : "top-24"
+            } ${railExpanded ? "w-56" : "w-16"}`}
           >
             <nav aria-label="Workspace sections" className="space-y-1">
               {navItems.map((item) => (

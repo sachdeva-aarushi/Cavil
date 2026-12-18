@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy import select
@@ -7,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
+from app.core.public_labels import (
+    PUBLIC_AI_MODEL_LABEL,
+    PUBLIC_EVIDENCE_UNAVAILABLE_REASON,
+    sanitize_public_model_text,
+)
 from app.db.models import (
     EvidenceRecord,
     HypothesisRecord,
@@ -18,6 +24,9 @@ from app.services.nli_verifier import (
     _lazy_cross_encoder_loader,
     verify_nli_pair,
 )
+
+
+logger = logging.getLogger(__name__)
 
 
 class VerificationLoadUnavailable(Exception):
@@ -154,12 +163,15 @@ async def verify_evidence_from_run_service(
     try:
         model = active_loader(model_id, revision)
     except Exception as exc:  # noqa: BLE001 - optional local model failures must degrade to unverified.
-        reason = (
-            f"Local NLI model '{model_id}' is unavailable: {type(exc).__name__}. "
-            "Load or inference did not succeed."
+        logger.warning(
+            "Evidence verification model '%s' is unavailable (%s): %s",
+            model_id,
+            type(exc).__name__,
+            exc,
         )
+        reason = PUBLIC_EVIDENCE_UNAVAILABLE_REASON
         for record in records:
-            record.verification_json = _unavailable_verification(model_id, revision, reason)
+            record.verification_json = _unavailable_verification(PUBLIC_AI_MODEL_LABEL, None, reason)
             record.epistemic_status = "nli_unavailable"
             record.updated_at = utcnow()
             if record.review_status == "pending":
@@ -207,6 +219,10 @@ async def verify_evidence_from_run_service(
                 f"{result['relation_reason']} Segment/context scope makes this evidence qualifying."
             )
 
+        result["model_id"] = PUBLIC_AI_MODEL_LABEL
+        result["revision"] = None
+        if result.get("relation_reason"):
+            result["relation_reason"] = sanitize_public_model_text(result["relation_reason"])
         record.verification_json = result
         record.segment_caveat_json = caveat
         record.dedup_json = {
