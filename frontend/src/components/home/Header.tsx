@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useMotionValueEvent, useScroll } from "framer-motion";
 import { APP_START_HREF, NAV_LINKS } from "./config";
@@ -37,18 +36,7 @@ export function Header() {
         Skip to content
       </a>
       <div className="mx-auto grid h-full max-w-[1600px] grid-cols-[1fr_auto] items-center px-6 md:px-10 xl:grid-cols-[1fr_auto_1fr]">
-        <a
-          href="#top"
-          aria-label="Cavil, back to top"
-          className="display inline-flex items-center gap-2.5 text-[1.6rem] tracking-[0.18em]"
-        >
-          <Image
-            src="/image.png"
-            alt=""
-            width={34}
-            height={28}
-            className="shrink-0 object-contain"
-          />
+        <a href="#top" aria-label="Cavil, back to top" className="display text-[1.6rem] tracking-[0.18em]">
           CAVIL
         </a>
 

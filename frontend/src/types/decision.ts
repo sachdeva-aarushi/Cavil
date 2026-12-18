@@ -280,12 +280,11 @@ export interface ChatConverseResponse {
 }
 
 export interface ConverseWithoutDecisionPayload {
-  content: string;
-  decision_type?: DecisionType;
+  message: string;
 }
 
 export interface ConverseWithDecisionPayload {
-  content: string;
+  message: string;
   target_field?: BriefFieldKey | null;
 }
 

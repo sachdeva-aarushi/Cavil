@@ -1,7 +1,7 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { EASE, Label, Rise, Shell, useReducedMotionPreference, WordsIn } from "../shared";
+import { motion, useReducedMotion } from "framer-motion";
+import { EASE, Label, Rise, Shell, WordsIn } from "../shared";
 
 const FIELDS = [
   { name: "Cohort", text: "Which customers the test applies to.", status: "Drafted" },
@@ -14,7 +14,7 @@ const FIELDS = [
 ];
 
 export function Experiment() {
-  const reduced = useReducedMotionPreference() !== false;
+  const reduced = useReducedMotion();
   return (
     <section id="experiment" className="bg-[var(--mist)] py-28 md:py-44">
       <Shell>

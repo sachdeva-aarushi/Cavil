@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CavilMark } from "@/components/brand/CavilMark";
-import { PastelShaderBackground } from "@/components/brand/PastelShaderBackground";
+import { AmbientOrb } from "@/components/workspace/AmbientOrb";
 import type {
   DecisionStatus,
   DecisionSummaryItem,
@@ -412,12 +412,12 @@ export function WorkspaceShell({
 
   return (
     <div className="cavil-workspace flex min-h-screen flex-col overflow-x-clip">
-      {/* Subtle shader background behind workspace content */}
+      {/* Subtle 3D Ambient Orb in background */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-0"
+        className="pointer-events-none fixed right-[-6rem] top-16 z-0 opacity-60 lg:right-10 lg:top-20"
       >
-        <PastelShaderBackground variant="ambient" />
+        <AmbientOrb size="lg" />
       </div>
 
       {/* Compact Floating Top Bar */}

@@ -3,6 +3,7 @@
 import { motion, useScroll, useTransform } from "framer-motion";
 import { APP_START_HREF } from "./config";
 import { Button, EASE, Shell, WordsIn } from "./shared";
+import { HeroBackdrop } from "./HeroBackdrop";
 
 const TAGS = ["Open-weight AI", "Adversarial research", "Human-approved experiments"];
 
@@ -17,6 +18,8 @@ export function Hero() {
       id="top"
       className="relative isolate h-[100svh] min-h-[680px] overflow-hidden bg-[var(--white)] text-[var(--ink)]"
     >
+      <HeroBackdrop progress={progress} />
+
       <motion.div style={{ y: textY, opacity: textOpacity }} className="relative z-10 h-full">
         <Shell className="flex h-full flex-col justify-between pb-10 pt-32 md:pb-14">
           <h1 className="display max-w-[12ch] text-[clamp(3.6rem,11.4vw,12rem)]">

@@ -8,7 +8,6 @@ import type {
   CreateDecisionPayload,
   DecisionDetailResponse,
   DecisionListResponse,
-  DecisionType,
   DeleteDecisionResponse,
   InvestigationListResponse,
   InvestigationResponse,
@@ -278,12 +277,10 @@ export async function getInvestigation(
 }
 
 export async function converseWithoutDecision(
-  content: string,
-  decisionType: DecisionType = "feature_rollout",
+  message: string,
 ): Promise<ChatConverseResponse> {
   const payload: ConverseWithoutDecisionPayload = {
-    content,
-    decision_type: decisionType,
+    message,
   };
   return request<ChatConverseResponse>("/api/chat/converse", {
     method: "POST",
@@ -293,11 +290,11 @@ export async function converseWithoutDecision(
 
 export async function converseWithDecision(
   decisionId: string,
-  content: string,
+  message: string,
   targetField?: BriefFieldKey | null,
 ): Promise<ChatConverseResponse> {
   const payload: ConverseWithDecisionPayload = {
-    content,
+    message,
     target_field: targetField ?? null,
   };
   return request<ChatConverseResponse>(
